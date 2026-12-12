@@ -92,16 +92,17 @@ export default async function Docs() {
 
             <section id="readings">
               <h2 className="h2">Readings</h2>
-              <p>The recorder waits a random 2 to 9 minutes between readings, so nobody can tell when the next one comes. Each reading stores the parsed values and a sha256 of the raw API responses behind them.</p>
+              <p>The recorder waits a random 2 to 9 minutes between readings, so nobody can tell when the next one comes. Each reading stores the parsed values and a sha256 of the raw API responses behind them; the responses themselves aren&rsquo;t kept.</p>
               <TableScroll label="CoinGecko endpoints">
                 <table className="plain">
                   <thead><tr><th style={{ width: "38%" }}>CoinGecko endpoint</th><th>Used for</th></tr></thead>
                   <tbody>
-                    <tr><td className="code">/coins/&#123;id&#125;/tickers?depth=true</td><td>Spread, cost to move 2% up and down, stale and anomaly flags, last trade time</td></tr>
+                    <tr><td className="code">/coins/&#123;id&#125;/tickers?depth=true</td><td>Spread, cost to move 2% up and down, stale and anomaly flags, when CoinGecko last fetched the ticker</td></tr>
                     <tr><td className="code">/onchain/…/pools/&#123;pool&#125;/liquidity_events</td><td>Every add and remove with the wallet that sent it. The maker&rsquo;s position is rebuilt from these.</td></tr>
                     <tr><td className="code">/onchain/…/pools/&#123;pool&#125;</td><td>Reserves and prices, to value the maker&rsquo;s position at each reading</td></tr>
-                    <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes</td></tr>
-                    <tr><td className="code">/coins/markets</td><td>SOL and BTC one-hour change, to tell a crash from a failure</td></tr>
+                    <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes, for contracts that lend tokens</td></tr>
+                    <tr><td className="code">/coins/&#123;id&#125;/market_chart/range</td><td>SOL and BTC one-hour change from five-minute prices, to tell a crash from a failure</td></tr>
+                    <tr><td className="code">/coins/markets</td><td>The same one-hour change as listed, when the price range can&rsquo;t be read</td></tr>
                   </tbody>
                 </table>
               </TableScroll>
@@ -111,17 +112,17 @@ export default async function Docs() {
             <section id="judgment">
               <h2 className="h2">Judgment rules</h2>
               <h3 className="h3">One hour, one term, one venue</h3>
-              <p>Each reading is met, missed or excused for each term on each venue. An hour is <b>met</b> when at least half of its non-excused readings were met. An hour with only excused readings is <b>excused</b>. An hour with no readings at all counts in the maker&rsquo;s favour.</p>
+              <p>Each reading is met, missed or excused for each term on each venue. An hour is <b>met</b> when at least half of its non-excused readings were met. An hour with only excused readings is <b>excused</b>. An hour with no readings at all counts in the maker&rsquo;s favour, but a day with readings in under half of its contract hours waits for the founder. Hours before the contract opened don&rsquo;t count either way.</p>
               <h3 className="h3">Excuses</h3>
               <ul>
                 <li><b>Market-wide drop:</b> SOL or BTC down at least the crash limit within the hour.</li>
-                <li><b>Exchange outage:</b> CoinGecko marks the ticker stale, or the last trade is older than the staleness limit.</li>
+                <li><b>Exchange outage:</b> CoinGecko marks the ticker stale, or hasn&rsquo;t fetched it for longer than the staleness limit. A thin book that simply hasn&rsquo;t traded isn&rsquo;t an outage.</li>
                 <li><b>Anomalous ticker:</b> a tight spread on a ticker CoinGecko flags as anomalous doesn&rsquo;t count as met.</li>
               </ul>
               <h3 className="h3">Snapshot gaming</h3>
               <p>For each venue, Earnest compares the met rate of readings within {c.rules.edgeMinutes} minutes of the top of the hour with the rest. When the edge rate is 35 points or more higher, the edge readings that met stop counting that day.</p>
               <h3 className="h3">Breaches</h3>
-              <p>Two or more missed hours in a row on the same term and venue make a breach. Each breach gets a voice call to the maker.</p>
+              <p>Two or more missed hours in a row on the same term and venue make a breach. The day&rsquo;s Calls page then offers a voice call with the maker, started from the browser.</p>
               <h3 className="h3">Maker explanations</h3>
               <p>An explanation is checked against the data before it changes anything. An outage claim needs stale or missing readings in that window. A market claim needs SOL or BTC down at least half the crash limit. A maintenance claim needs grace hours left this month. Anything else is recorded for the founder.</p>
               <h3 className="h3">Loaned tokens</h3>
@@ -155,7 +156,7 @@ export default async function Docs() {
                 <li>Hash it: <span className="code">shasum -a 256 evidence.json</span></li>
                 <li>Compare with the sha256 in the memo on the explorer.</li>
               </ol>
-              <p>The statement page also does this in your browser with one press. Any change to a reading, a rule or a ruling changes the hash.</p>
+              <p>The evidence is saved before the payment is sent, and a paid day&rsquo;s statement serves that saved copy, so a liquidity event indexed later doesn&rsquo;t change what was paid on. The statement page also checks it in your browser with one press: on a paid day it reads the memo from the Solana transaction itself. Any change to a reading, a rule or a ruling changes the hash.</p>
             </section>
 
             <section id="run">

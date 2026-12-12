@@ -1,6 +1,13 @@
 # Earnest: 3-minute demo
 
-Screen recording with voice over. Times are cumulative. Have the app open on the contract overview, the statement for the breach day in a second tab, and the Solana explorer for the last payment in a third.
+Screen recording with voice over. Times are cumulative. Tabs to have open:
+
+1. The landing page.
+2. The sample contract's statement for 11 December (`/app/contracts/EAR-0001/2026-12-11`).
+3. The sample's statements for 9 and 10 December, for the excused and the gamed hours.
+4. A live contract's payouts page (`/app/contracts/EAR-0005/payouts`) with a paid day, and that day's statement.
+
+The sample contract is generated data and labelled as such; its payments are dry runs that never go on chain. Real devnet payments are on the live stand-ins, from 13 December on (paying 12 December).
 
 ## 0:00 to 0:20. The problem
 
@@ -10,31 +17,31 @@ Screen recording with voice over. Times are cumulative. Have the app open on the
 
 ## 0:20 to 0:50. What it reads
 
-**Show:** scroll to "How it works", steps 1 to 3. Then the contract's Terms tab with the terms hash.
+**Show:** scroll to "How it works", steps 1 to 3. Then EAR-0005's Terms tab with the terms hash and its transaction.
 
 > The team and the maker agree on terms: spread, how much money it takes to move the price two percent, and how much of the maker's own liquidity sits in the pool. Those terms are hashed on chain. Then every two to nine minutes, at random, Earnest reads CoinGecko: exchange tickers with depth, and the pool's liquidity events. Because those events carry the wallet that sent them, it can rebuild the maker's own position, not just the pool's total.
 
 ## 0:50 to 1:25. A day, judged
 
-**Show:** the daily statement for the breach day. Hover a few red hours in the ledger.
+**Show:** the sample's statement for 11 December. Hover the red hours in the ledger. Then, briefly, 9 December (excused hours) and 10 December (gamed depth).
 
-> This is one day. Every square is an hour, for one term on one venue. Gate depth fell under twenty-five thousand dollars from two to six in the afternoon. That's a breach. Earlier, SOL dropped more than five percent in an hour, so those hours are excused: no maker holds a book through a crash. And when depth only shows up near the top of the hour, the random readings catch it and those readings stop counting.
+> This is one day. Every square is an hour, for one term on one venue. Gate depth stayed under twenty-five thousand dollars from two to six in the afternoon, and the maker's own liquidity in the pool fell short from one to seven. Two breaches. Two days earlier SOL dropped more than five percent in an hour, so those hours were excused: no maker holds a book through a crash. And the day before this one, MEXC depth showed up mostly near the top of the hour. The random readings caught it, and those readings stopped counting.
 
 ## 1:25 to 2:10. The call
 
-**Show:** Calls tab. Start the maker call live. Speak as the maker: "Gate's API was rejecting our orders."
+**Show:** the Calls tab for 11 December. Start the maker call live. Speak as the maker: "Gate's API was rejecting our orders."
 
-> When a breach happens, Earnest calls the maker, with ElevenLabs. It says it's an AI and gives the numbers.
+> When there's a breach, Earnest offers a call with the maker, through an ElevenLabs voice agent. It says it's an AI and gives the numbers.
 
 *(let the agent check and answer)*
 
-> It checked that against CoinGecko. Gate was trading normally the whole time, so the claim doesn't hold and the pay stays where it is. If it had held, the pay on this screen would have changed while we talked. Holding back more than ten percent needs the founder, so there's a second call to the founder, who approved the hold.
+> It checked that against CoinGecko. Gate's ticker was fresh the whole time, so the claim doesn't hold and the pay stays where it is. If it had held, the pay on this screen would have changed while we talked. Holding back more than ten percent needs the founder, so there's a second call, to the founder, who approved the hold.
 
 ## 2:10 to 2:40. Paid, with proof
 
-**Show:** Payouts tab, then the explorer tab with the memo. Back on the statement, press "Check the hash in your browser".
+**Show:** EAR-0005's payouts page, then the paid day's transaction on the explorer with the memo. Back on that day's statement, press "Check the hash against the chain".
 
-> Each closed day is one Solana transaction: the earned USDC to the maker, and a memo with the sha256 of everything behind the decision, every reading, every ruling, the call. Anyone can download the evidence and hash it. Here the browser does it and gets the same hash as the memo on chain.
+> Each closed day is one Solana transaction: the earned USDC to the maker, and a memo with the sha256 of everything behind the decision, every reading and every ruling. The evidence is saved before the money moves. Anyone can download it and hash it. Here the browser does it, reads the memo from the transaction on Solana, and gets the same hash.
 
 ## 2:40 to 3:00. Why it matters
 
@@ -44,7 +51,8 @@ Screen recording with voice over. Times are cumulative. Have the app open on the
 
 ## Before recording
 
-- `pnpm agent` has been running long enough for at least one closed live day, or record on the sample contract and say so.
-- `pnpm earnest voice setup` done, and both agent ids are in `.env`.
+- The agent workflow has run through at least one midnight, so a live contract has a paid day. Check its payouts page.
+- `pnpm earnest voice check` passes, and both agent ids are set on the deployment.
 - Microphone allowed in the browser for the call.
+- What you record on the sample contract stays with your browser. Use a fresh browser profile for a clean take.
 - Everything on screen is devnet. Say it once if asked: no real money moves.

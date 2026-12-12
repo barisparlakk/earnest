@@ -9,9 +9,9 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
 ## Try it
 
 - **Two live contracts.** No client's pool has arrived yet, so two real Solana tokens stand in, labelled as stand-ins everywhere. Earnest reads both from CoinGecko every 2 to 9 minutes and pays each closed day on Solana devnet.
-  - [EAR-0005](https://earnest-rust.vercel.app/app/contracts/EAR-0005), Metaplex (MPLX) on Coinbase Exchange and Bybit: spread and ±2% depth in each order book. The terms come from the thinnest and widest the books showed while the contract was set up, so an hour thinner or wider than usual is a breach.
+  - [EAR-0005](https://earnest-rust.vercel.app/app/contracts/EAR-0005), Metaplex (MPLX) on Coinbase Exchange and Bybit: spread and ±2% depth in each book (MPLX/USD on Coinbase, MPLX/USDT on Bybit). The terms come from the thinnest depth and widest spread of five readings taken while the contract was set up, with Coinbase's spread limit then rounded up to 0.4%. They sit close to what the books normally show, so an hour thinner or wider than usual is a breach.
   - [EAR-0003](https://earnest-rust.vercel.app/app/contracts/EAR-0003), RINGS/SOL on Meteora DAMM v2: only liquidity added from the maker's wallet counts. The pool's most active large liquidity provider, which changed its position 330 times in the two weeks before the contract opened, plays the maker.
-- **A day with breaches.** The sample contract is generated data, labelled as such, built to show every rule at work. Open its [statement for 11 December](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11): hour by hour, two breaches, an excuse that didn't hold up, the founder's decision, and the memo written with the payment. "Check the hash in your browser" recomputes the evidence hash.
+- **A day with breaches.** The sample contract is generated data, labelled as such, built to show every rule at work. Open its [statement for 11 December](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11): hour by hour, two breaches, an excuse that didn't hold up, the founder's decision, and the memo for the day. "Check the hash in your browser" recomputes the evidence hash. On a live contract's paid day, the same button reads the memo from the Solana transaction itself and compares the two.
 - **The voice calls.** On the sample's [Calls page](https://earnest-rust.vercel.app/app/contracts/EAR-0001/calls), start the call to the maker about the breach, or to the founder about the hold, and play that side at your microphone. What is said is checked against the data and changes the day's pay on screen. On the public site, live contracts don't take calls or decisions; the sample does, and what you record on it stays with your browser, so the next visitor sees the sample as it was.
 - **On chain (devnet).**
   - Escrow vault: [`3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j`](https://explorer.solana.com/address/3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j?cluster=devnet)
@@ -22,10 +22,10 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
 
 ## Where the AI is
 
-Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. The agent runs as a scheduled [GitHub Actions workflow](.github/workflows/agent.yml), so every run is listed in the open. Two parts, on purpose:
+Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. The agent runs as a [GitHub Actions workflow](.github/workflows/agent.yml) that queues its own next run, so every run is listed in the open. Two parts, on purpose:
 
 - **The judgment is code, not a model.** Whether an hour was met, whether a market-wide drop or an exchange outage excuses it, and how much a day pays are computed from CoinGecko readings by the same functions in the agent and the web app (`packages/core`). The same evidence always gives the same pay, and anyone can rerun it; the statement's hash check runs in your browser.
-- **The conversation is a model.** When a breach lasts two hours, Earnest sets up a call with the maker. An ElevenLabs voice agent, started from the Calls page in the browser for now, says it's an AI, gives the numbers and asks what happened. It sorts the answer into a category (exchange outage, market move, maintenance, mistake) and hands it to the code, which checks it against the readings: an outage claim holds only if that exchange's CoinGecko tickers went stale in the window. A second agent asks the founder before more than the agreed share of a day is held back.
+- **The conversation is a model.** When a breach lasts two hours, the day's Calls page offers a call with the maker. Earnest doesn't dial out yet: the call is started from the browser, by whoever plays the maker. An ElevenLabs voice agent says it's an AI, gives the numbers and asks what happened. It sorts the answer into a category (exchange outage, market move, maintenance, mistake) and hands it to the code, which checks it against the readings: an outage claim holds only if that exchange's CoinGecko tickers went stale in the window. A second agent asks the founder before more than the agreed share of a day is held back. Until a founder takes that call, the day waits and nothing is paid for it; for the stand-ins the operator rules with `pnpm earnest founder`.
 
 ## The problem
 
@@ -37,15 +37,15 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 2. **It reads the market at random moments.** Every 2 to 9 minutes, never on a schedule:
    - spread and the cost to move the price 2% each way, per exchange, from CoinGecko tickers with depth
    - the maker's own liquidity in the team's pool, rebuilt from every add and remove their wallets made (CoinGecko onchain liquidity events, PumpSwap and Meteora DAMM v2)
-   - the maker's sales of the token, against the loan allowance (CoinGecko wallet trades)
-   - SOL and BTC one-hour moves, to tell a market crash from a maker failure
-3. **It judges each hour.** An hour is met when at least half of its readings met the term. Market-wide drops and exchange outages are excused, with the reason recorded. Gaps in Earnest's own recording count for the maker. Liquidity that only shows up near the top of the hour stops counting.
-4. **It calls before it holds money back.** Two missed hours in a row is a breach. An ElevenLabs voice agent calls the maker, says it's an AI, gives the numbers and asks what happened. The answer is checked against the data and can change that day's pay. Holding back more than the share the founder agreed to takes a second call, to the founder.
+   - the maker's sales of the token, against the loan allowance (CoinGecko wallet trades), for contracts that lend tokens; neither live stand-in does
+   - SOL and BTC one-hour moves, to tell a market crash from a maker failure (the token's own move is recorded alongside, not judged)
+3. **It judges each hour.** An hour is met when at least half of its readings met the term. Market-wide drops and exchange outages (a ticker CoinGecko marks stale) are excused, with the reason recorded. Gaps in Earnest's own recording count for the maker, but a day with readings in under half of its contract hours waits for the founder instead of paying on so little. Hours before the contract opened don't count either way. Liquidity that only shows up near the top of the hour stops counting.
+4. **It asks before it holds money back.** Two missed hours in a row is a breach, and the day's Calls page offers a voice call with the maker. The ElevenLabs agent says it's an AI, gives the numbers and asks what happened. The answer is checked against the data and can change that day's pay. Holding back more than the share the founder agreed to takes the founder's yes, on a second call or with `pnpm earnest founder`.
 5. **It settles and signs its work.** Each closed day, one transaction pays the earned share in USDC and carries a memo:
    ```
    earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=<evidence hash>
    ```
-   Anyone can download the day's evidence from its statement, hash it, and compare. The held share stays in escrow. The founder can release it later, and what is left goes back to the team when the term ends.
+   The evidence is saved before the payment is sent, and a paid day's statement shows that saved copy. Anyone can download it, hash it, and compare with the memo on chain. The held share stays in escrow. The founder can release it later, and what is left goes back to the team when the term ends.
 
 ## How it differs
 
@@ -66,19 +66,19 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 
 ## How CoinGecko API is used
 
-CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and hashes the raw responses behind each reading into that reading's `rawDigest`, so a statement can be traced back to the API answers it was built from.
+CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and stores a sha256 of the raw responses behind each reading as that reading's `rawDigest`. The responses themselves aren't kept, only the values parsed from them, so the digest pins what was read without making the full answers public.
 
 | What Earnest needs | Endpoint | Where |
 |---|---|---|
 | The maker's own liquidity in the team's pool: every add and remove, with the wallet that sent it, summed into a position | `/onchain/networks/solana/pools/{pool}/liquidity_events` | Every reading, `syncEvents` in `recorder.ts` |
 | The pool's reserves and prices, to value that position | `/onchain/networks/solana/pools/{pool}` | Every reading |
 | Spread and the cost to move the price 2% each way, per exchange | `/coins/{id}/tickers` with `depth=true` | Every reading, for exchange terms |
-| SOL, BTC and the token's one-hour moves, to tell a market-wide crash from a maker failure, measured from five-minute prices over the last hour (the markets list's own 1h figure refreshes only about hourly, so it is the fallback) | `/coins/{id}/market_chart/range`, `/coins/markets` | Every reading |
-| The maker's sales of the token, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes |
+| SOL and BTC one-hour moves, to tell a market-wide crash from a maker failure (the token's own move is recorded, not judged), measured from five-minute prices over the last hour (the markets list's own 1h figure refreshes only about hourly, so it is the fallback) | `/coins/{id}/market_chart/range`, `/coins/markets` | Every reading |
+| The maker's sales of the token, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes, for contracts that lend tokens |
 | A live stand-in contract before a client's pool arrives: Solana pools with real depth, then the most active large liquidity provider | `/onchain/pools/megafilter`, `/onchain/networks/solana/dexes`, `/onchain/networks/solana/tokens/{mint}/pools`, `/coins/solana/contract/{mint}` | `pnpm earnest standin` |
-| A stand-in on order books: the token's Solana mint, then two exchanges' USD books (named, or the two CoinGecko rates green with the most depth), read five times to set the terms | `/coins/{id}`, `/coins/{id}/tickers` with `depth=true` | `pnpm earnest standin --books <id>` |
+| A stand-in on order books: the token's Solana mint, then two exchanges' books quoted in USD or a USD stablecoin (named, or the two CoinGecko rates green with the most depth), read five times to set the terms | `/coins/{id}`, `/coins/{id}/tickers` with `depth=true` | `pnpm earnest standin --books <id>` |
 
-Readings are taken every 2 to 9 minutes at random, so liquidity that appears only for a scheduled snapshot doesn't count. Exchange outages are checked the same way: when a maker blames one on a call, the agent looks at whether that exchange's CoinGecko tickers stayed fresh in the window.
+Readings are taken every 2 to 9 minutes at random, so liquidity that appears only for a scheduled snapshot doesn't count. An exchange counts as down only when CoinGecko marks its ticker stale or hasn't fetched it for the contract's staleness limit; a thin book that simply hasn't traded is not an outage. When a maker blames an outage on a call, the agent looks at whether that exchange's tickers went stale in the window.
 
 Wherever the app shows CoinGecko data it credits CoinGecko with its logo, linked to the API. The sample contract's numbers are generated, so it says that live contracts read theirs from CoinGecko instead.
 
@@ -86,7 +86,7 @@ Wherever the app shows CoinGecko data it credits CoinGecko with its logo, linked
 
 - **Escrow vault.** The month's fee sits in USDC in a vault on Solana devnet. The agent holds the vault key (`apps/agent/src/escrow.ts`).
 - **Terms on chain.** When a contract opens, `pnpm earnest escrow open` writes the sha256 of its terms in a memo (`earnest:v1 EAR-0005 terms sha256=…`). Neither side can change the terms quietly afterwards. The terms page links the transaction.
-- **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=…`). The payment and its evidence can't be separated. The payouts page links every transaction on the explorer.
+- **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=…`). The payment and its evidence can't be separated. The evidence is saved before the transaction is sent, so it can be checked later even if a liquidity event is indexed late. The payouts page links every transaction on the explorer.
 - **Held money.** What wasn't earned stays in the vault. The founder can release it later in a top-up transaction, and the rest goes back to the team when the term ends.
 - **Solana market data.** The pools are Solana DEX pools (PumpSwap and Meteora DAMM v2), read from mainnet through CoinGecko. All writes go to devnet; no real money moves.
 
@@ -134,7 +134,8 @@ Other commands:
 | Command | Does |
 |---|---|
 | `pnpm earnest check [id]` | One reading, printed, not saved |
-| `pnpm earnest ledger [id]` | Every day's score and pay |
+| `pnpm earnest ledger [id]` | Every day's score, pay and recorded hours |
+| `pnpm earnest founder <id> <day> approve_hold\|release_full\|release_pct <pct> <statement>` | The founder's ruling on a held day, when the founder decides outside the app |
 | `pnpm earnest settle [id] [--dry]` | Pay closed days now, or show what would be paid |
 | `pnpm earnest escrow status [id]` | Vault SOL and USDC |
 | `pnpm earnest escrow refund [id] --confirm` | After the term, send what was held back to the team |
@@ -168,7 +169,7 @@ With Supabase, the setup page doesn't save new contracts unless `EARNEST_WEB_CON
 
 ### Running the agent on GitHub Actions
 
-[`.github/workflows/agent.yml`](.github/workflows/agent.yml) runs `pnpm earnest run --for 330`: the same loop as `pnpm agent`, stopping after five and a half hours. The schedule keeps one run queued behind the current one, so the next run starts as soon as the last stops. Public repositories get these minutes free.
+[`.github/workflows/agent.yml`](.github/workflows/agent.yml) runs `pnpm earnest run --for 330`: the same loop as `pnpm agent`, stopping after five and a half hours. Each run queues the next as it ends, so the agent doesn't depend on GitHub's schedule, which can skip or delay runs; the schedule stays as a fallback. A run that stops within ten minutes queues nothing, so a broken secret doesn't loop. Public repositories get these minutes free.
 
 1. Set the store up on Supabase first: a run has no disk that lasts.
 2. Add these repository secrets: `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VAULT_KEY` (the contents of `keys/vault.json`) and optionally `SOLANA_RPC_URL`. With the GitHub CLI: `gh secret set VAULT_KEY < keys/vault.json`.
@@ -196,6 +197,8 @@ Before each payment the agent reads the vault's history on chain and looks for t
 - Everything that writes runs on Solana devnet with devnet USDC. Reads come from mainnet. No real money moves.
 - Exchange depth is the whole order book, not only the maker's orders. No public source splits it by firm, so exchange terms measure the outcome the team pays for.
 - Pool attribution needs pools where the sender of each liquidity event is known: PumpSwap and Meteora DAMM v2 today.
+- Exchange outages and market crashes are excused; a crash in the token alone is not, so a pool term in USD can be missed when the token's price falls even if the maker's position is unchanged.
+- The maker calls are started from the browser; Earnest doesn't place phone calls on its own yet.
 - A maker's pool position is valued as full-range liquidity. Concentrated positions would need the position's price range, which the events don't carry.
 - A pool whose CoinGecko event history starts after the pool was created can't be attributed: adds made before that history began are missing.
 - The vault is one key held by the agent. A Squads multisig shared by team, maker and agent is next on the roadmap.
