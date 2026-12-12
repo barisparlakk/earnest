@@ -33,7 +33,7 @@ export default async function Statements({ params }: { params: Promise<{ id: str
                     <td className="num">{usd(j.payUsd)}</td>
                     <td className="num" style={{ color: j.heldUsd > 0 ? "var(--stamp)" : undefined }}>{usd(j.heldUsd)}</td>
                     <td className="num">{j.breaches.length || "None"}</td>
-                    <td>{WORD[j.status]}</td>
+                    <td>{d.settlement?.status === "dry_run" ? "Dry run, not sent" : WORD[j.status]}</td>
                   </tr>
                 );
               })}

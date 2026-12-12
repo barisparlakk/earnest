@@ -147,7 +147,7 @@ export default async function Home() {
               <span className="step-n">4</span>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <h3 className="h3">It calls, before it holds money back</h3>
-                <p className="small" style={{ fontSize: 16 }}>When a term is missed for two hours or more, an ElevenLabs voice agent calls the maker. Their answer is checked against the data and can change the payment. Holding back more than the share the founder agreed to takes a second call, to the founder.</p>
+                <p className="small" style={{ fontSize: 16 }}>When a term is missed for two hours or more, the day gets a call with the maker, run by an ElevenLabs voice agent and started from the browser. The answer is checked against the data and can change the payment. Holding back more than the share the founder agreed to takes the founder&rsquo;s yes, on a second call.</p>
               </div>
               <div className="specimen transcript">
                 {makerCall.transcript.slice(0, 4).map((t, i) => (

@@ -173,7 +173,7 @@ export function NewContract({ nextId }: { nextId: string }) {
           </div>
           <div style={g2}>
             <L label="Grace hours a month" hint="Planned maintenance the maker reports."><input style={field} inputMode="numeric" value={rules.graceHoursPerMonth} onChange={(e) => setRules({ ...rules, graceHoursPerMonth: num(e.target.value) })} /></L>
-            <L label="Hold without asking, up to %" hint="Above this, Earnest calls the founder first."><input style={field} inputMode="numeric" value={rules.founderApprovalHoldPct} onChange={(e) => setRules({ ...rules, founderApprovalHoldPct: num(e.target.value) })} /></L>
+            <L label="Hold without asking, up to %" hint="Above this, Earnest asks the founder first."><input style={field} inputMode="numeric" value={rules.founderApprovalHoldPct} onChange={(e) => setRules({ ...rules, founderApprovalHoldPct: num(e.target.value) })} /></L>
             <L label="Excuse a crash of %" hint="SOL or BTC falling this much within an hour."><input style={field} inputMode="numeric" value={rules.marketCrashPct} onChange={(e) => setRules({ ...rules, marketCrashPct: num(e.target.value) })} /></L>
           </div>
           <L label="Escrow vault" hint="Filled in by the agent's escrow command. You can leave it empty for now."><input style={field} value={vault} onChange={(e) => setVault(e.target.value.trim())} spellCheck={false} /></L>

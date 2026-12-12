@@ -22,7 +22,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
           <dt>Pays to</dt><dd className="code">{c.maker.payoutWallet}</dd>
           <dt>Token</dt><dd>USDC on Solana {c.escrow.network}, {c.escrow.scale === 1 ? "at full value" : `scaled by ${c.escrow.scale} for the hackathon`}</dd>
         </dl>
-        {rows.length === 0 && <p className="small">No payouts yet. The first one goes out after the first full day closes at 00:00 UTC.</p>}
+        {rows.length === 0 && <p className="small">No payouts yet. Each day is paid after it closes at 00:00 UTC, so the first one goes out shortly after the contract's first midnight.</p>}
         {rows.length > 0 && (
           <TableScroll label="Payouts, one row per payment">
             <table className="plain">

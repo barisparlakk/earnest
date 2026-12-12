@@ -95,7 +95,7 @@ export function Overview({ v }: { v: View }) {
           </div>
           <div>
             <h2 className="h3" style={{ fontSize: 22, fontWeight: 460, marginBottom: 16 }}>Latest calls</h2>
-            {v.calls.length === 0 && <p className="small">No calls yet. Earnest calls the maker after a breach of two hours or more.</p>}
+            {v.calls.length === 0 && <p className="small">No calls yet. After a breach of two hours or more, the Calls tab offers a call with the maker.</p>}
             {[...v.calls].reverse().slice(0, 3).map((call) => (
               <Link key={call.id} href={`${base}/calls#${call.id}`} style={{ display: "grid", gridTemplateColumns: "70px 1fr", gap: 14, padding: "12px 0", borderTop: "1px solid var(--rule)", textDecoration: "none" }}>
                 <span className="small num">{fmtDay(call.day, { day: "numeric", month: "short" })}</span>

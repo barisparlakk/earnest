@@ -40,8 +40,11 @@ function setups(v: View): CallSetup[] {
     const issues = j.findings.filter((f) => f.kind === "breach" || f.kind === "snapshot_gaming" || f.kind === "loan_sale").map((f) => f.title).join("; ");
     out.push({
       contractId: c.id, kind: "founder", day: j.day,
-      title: `Ask ${c.team.founderName} about holding ${usd(j.heldUsd)}`,
-      brief: `On ${fmtDay(j.day, { day: "numeric", month: "long" })} the rules would hold back ${usd(j.heldUsd)}, more than the ${c.rules.founderApprovalHoldPct}% the founder lets Earnest hold alone. Earnest asks before it holds it.`,
+      title: j.heldUsd > 0 ? `Ask ${c.team.founderName} about holding ${usd(j.heldUsd)}` : `Ask ${c.team.founderName} about ${fmtDay(j.day, { day: "numeric", month: "long" })}`,
+      brief: (j.heldUsd > 0
+        ? `On ${fmtDay(j.day, { day: "numeric", month: "long" })} the rules would hold back ${usd(j.heldUsd)}, more than the ${c.rules.founderApprovalHoldPct}% the founder lets Earnest hold alone. Earnest asks before it holds it.`
+        : `On ${fmtDay(j.day, { day: "numeric", month: "long" })} Earnest has readings for only ${j.coverage.recorded} of ${j.coverage.hours} contract hours, too few to pay on alone. It asks the founder first.`)
+        + (j.founder ? ` ${c.team.founderName} has already ruled on this day; a new call's decision replaces that one.` : ""),
       payUsd: j.payUsd, feeUsd: j.dailyFeeUsd,
       vars: {
         token: c.token.symbol, maker_name: c.maker.name, founder_name: c.team.founderName, day_label: fmtDay(j.day, { day: "numeric", month: "long" }),
@@ -65,7 +68,7 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={c} />
         <section style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-          {s.length === 0 && <p className="small">Nothing to call about. Earnest calls the maker after a breach of two hours or more, and the founder before holding back more than {c.rules.founderApprovalHoldPct}% of a day.</p>}
+          {s.length === 0 && <p className="small">Nothing to call about. Earnest offers a call with the maker after a breach of two hours or more, and the founder before holding back more than {c.rules.founderApprovalHoldPct}% of a day.</p>}
           {writable && s.map((x) => <CallConsole key={x.kind + x.day} setup={x} />)}
           {!writable && (
             <p className="small" style={{ maxWidth: 640 }}>
