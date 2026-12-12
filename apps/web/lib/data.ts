@@ -3,7 +3,7 @@ import {
   buildLedger, generatePreview, usdToUnits,
   type CallRecord, type FounderDecision, type HourCell, type Ledger, type LedgerDay, type MakerExplanation, type Settlement,
 } from "@earnest/core";
-import { FileStore, openStore } from "@earnest/core/store";
+import { openStore } from "@earnest/core/store";
 import type { SealHour } from "./seal";
 
 export type { LedgerDay };
@@ -47,14 +47,6 @@ async function buildPreview(): Promise<View> {
     }));
   const l = await buildLedger({ ...p, settlements });
   return { ...l, days: l.days.map(withSig), source: "preview", ...lastOf(p.samples.filter((x) => x.t <= p.now)) };
-}
-
-/**
- * Contracts in the local data folder only, synchronously. Kept for callers that can't wait;
- * with Supabase set, use liveContracts() instead.
- */
-export function listLive() {
-  return new FileStore(DATA_DIR).listContractsSync();
 }
 
 /** Every contract the agent has written, from whichever store is in use. Empty when nothing runs yet. */

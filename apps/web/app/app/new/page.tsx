@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Wordmark } from "@/components/Wordmark";
 import { NewContract } from "@/components/app/NewContract";
-import { listLive } from "@/lib/data";
+import { liveContracts } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
-export default function NewPage() {
-  const ids = listLive().map((c) => Number(c.id.split("-")[1]) || 0);
+export default async function NewPage() {
+  const ids = (await liveContracts()).map((c) => Number(c.id.split("-")[1]) || 0);
   const nextId = `EAR-${String(Math.max(1, ...ids) + 1).padStart(4, "0")}`;
   return (
     <>
