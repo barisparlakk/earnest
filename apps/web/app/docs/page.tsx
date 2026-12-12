@@ -100,7 +100,7 @@ export default async function Docs() {
                     <tr><td className="code">/coins/&#123;id&#125;/tickers?depth=true</td><td>Spread, cost to move 2% up and down, stale and anomaly flags, when CoinGecko last fetched the ticker</td></tr>
                     <tr><td className="code">/onchain/…/pools/&#123;pool&#125;/liquidity_events</td><td>Every add and remove with the wallet that sent it. The maker&rsquo;s position is rebuilt from these.</td></tr>
                     <tr><td className="code">/onchain/…/pools/&#123;pool&#125;</td><td>Reserves and prices, to value the maker&rsquo;s position at each reading</td></tr>
-                    <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes, for contracts that lend tokens</td></tr>
+                    <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes, for contracts with maker wallets: shown on the statement, and checked against the allowance when tokens are lent</td></tr>
                     <tr><td className="code">/coins/&#123;id&#125;/market_chart/range</td><td>SOL and BTC one-hour change from five-minute prices, to tell a crash from a failure</td></tr>
                     <tr><td className="code">/coins/markets</td><td>The same one-hour change as listed, when the price range can&rsquo;t be read</td></tr>
                   </tbody>
@@ -150,7 +150,7 @@ export default async function Docs() {
 
             <section id="verify">
               <h2 className="h2">Verifying a day</h2>
-              <p>The evidence is canonical JSON: keys sorted, no spaces. It holds the terms hash, the full judgment, a digest of every reading and the ids of the liquidity events and trades used.</p>
+              <p>The evidence is canonical JSON: keys sorted, no spaces. It holds the terms hash, the full judgment, a digest of every reading (each reading&rsquo;s rawDigest is the sha256 of the CoinGecko answers it kept, which a live day&rsquo;s statement offers as a download) and the ids of the liquidity events and trades used.</p>
               <ol>
                 <li>Open the day&rsquo;s statement and press <b>Download the evidence</b>.</li>
                 <li>Hash it: <span className="code">shasum -a 256 evidence.json</span></li>

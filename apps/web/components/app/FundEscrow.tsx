@@ -6,7 +6,6 @@ import { findWallet } from "@/lib/wallet";
 const DEVNET = "https://api.devnet.solana.com";
 const FAUCET = "https://faucet.circle.com";
 const field: React.CSSProperties = { font: "inherit", fontSize: 16, padding: "0 12px", minHeight: 48, border: "1px solid var(--rule-strong)", background: "var(--paper-3)", color: "var(--ink)", borderRadius: 2, width: 140 };
-const touch: React.CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 44 };
 
 type State =
   | { s: "idle" }
@@ -45,7 +44,7 @@ export function FundEscrow({ contractId, dailyUsdc }: { contractId: string; dail
     setWallet(findWallet());
     setChecked(true);
     const action = `${window.location.origin}/api/actions/fund/${encodeURIComponent(contractId)}`;
-    setBlinkUrl(`https://dial.to/?action=${encodeURIComponent(`solana-action:${action}`)}&cluster=devnet`);
+    setBlinkUrl(action);
   }, [contractId]);
 
   const n = Number(amount);
@@ -140,7 +139,10 @@ export function FundEscrow({ contractId, dailyUsdc }: { contractId: string; dail
       </div>
 
       {blinkUrl && (
-        <a className="link small" style={touch} href={blinkUrl} target="_blank" rel="noreferrer">Open as a Blink</a>
+        <p className="small" style={{ margin: 0 }}>
+          The same transfer is a Solana Action, for any wallet or Blink client that reads one:{" "}
+          <a className="link" style={{ wordBreak: "break-all" }} href={blinkUrl} target="_blank" rel="noreferrer">{blinkUrl.replace(/^https?:\/\//, "")}</a>
+        </p>
       )}
     </section>
   );

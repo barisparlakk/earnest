@@ -15,6 +15,7 @@ export function RawDownload({ contractId, day }: { contractId: string; day: stri
       </a>
       <p className="small" style={{ margin: 0, maxWidth: "62ch" }}>
         Each reading&rsquo;s rawDigest in the evidence is the sha256 of its entry&rsquo;s calls, written as canonical JSON with sorted keys and no spaces.
+        {day === "2026-12-13" ? " Readings taken on 13 December before the agent was updated to keep these answers carry only their digest, so they have no entry here." : ""}
       </p>
     </div>
   );
