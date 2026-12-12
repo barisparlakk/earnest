@@ -1,0 +1,43 @@
+name: Vault check
+
+# Read-only: loads the vault key the agent uses and prints the vault's address and balances.
+# Safe to run while the agent runs; it moves nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Vault key
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          if [ -z "$VAULT_KEY" ]; then echo "The VAULT_KEY secret is missing."; exit 1; fi
+          umask 077
+          mkdir -p keys
+          printf '%s' "$VAULT_KEY" > keys/vault.json
+      - name: Balances and payable days
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+        run: |
+          pnpm -s earnest escrow status
+          pnpm -s earnest settle --dry
+      - name: Remove the vault key
+        if: always()
+        run: rm -f keys/vault.json

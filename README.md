@@ -19,7 +19,7 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
 
 ## Where the AI is
 
-Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. The agent runs as a scheduled [GitHub Actions workflow](.github/workflows/agent.yml), so its runs and logs are public. Two parts, on purpose:
+Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. The agent runs as a scheduled [GitHub Actions workflow](.github/workflows/agent.yml), so every run is listed in the open. Two parts, on purpose:
 
 - **The judgment is code, not a model.** Whether an hour was met, whether a market-wide drop or an exchange outage excuses it, and how much a day pays are computed from CoinGecko readings by the same functions in the agent and the web app (`packages/core`). The same evidence always gives the same pay, and anyone can rerun it; the statement's hash check runs in your browser.
 - **The conversation is a model.** When a breach lasts two hours, Earnest sets up a call with the maker. An ElevenLabs voice agent, started from the Calls page in the browser for now, says it's an AI, gives the numbers and asks what happened. It sorts the answer into a category (exchange outage, market move, maintenance, mistake) and hands it to the code, which checks it against the readings: an outage claim holds only if that exchange's CoinGecko tickers went stale in the window. A second agent asks the founder before more than the agreed share of a day is held back.
