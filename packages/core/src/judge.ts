@@ -1,0 +1,373 @@
+import type {
+  Breach, CexVenueKpi, Component, ComponentScore, Contract, Day, DayJudgment, Finding, FounderDecision,
+  HourCell, HourStatus, MakerExplanation, PoolKpi, Sample, WalletTrade,
+} from "./types";
+import { dailyFeeUsd } from "./fees";
+import { hourOf, median, minuteOf, round2 } from "./util";
+
+/** One measurement of one KPI at one venue, in one sample. */
+interface Point {
+  t: string;
+  hour: number;
+  minute: number;
+  component: Component;
+  venue: string;
+  value: number | null;
+  threshold: number;
+  status: HourStatus;
+  reason?: string;
+  crash: boolean;
+  outage: boolean;
+  anomaly: boolean;
+}
+
+export interface JudgeInput {
+  contract: Contract;
+  day: Day;
+  samples: Sample[];
+  trades?: WalletTrade[];
+  explanations?: MakerExplanation[];
+  founder?: FounderDecision;
+  /** Grace hours already used earlier in the same calendar month. */
+  graceUsedBefore?: number;
+  now?: string;
+}
+
+export const COMPONENT_LABEL: Record<Component, string> = {
+  spread: "Spread",
+  depth: "±2% depth",
+  pool: "Maker liquidity in pool",
+};
+
+export function venueName(c: Contract, component: Component, venue: string): string {
+  if (component === "pool") {
+    const p = c.venues.pools.find((x) => x.address === venue);
+    return p?.name ?? `${p?.dex ?? "Pool"} ${venue.slice(0, 4)}…${venue.slice(-4)}`;
+  }
+  return c.venues.cex.find((x) => x.exchangeId === venue)?.exchangeName ?? venue;
+}
+
+function isCrash(c: Contract, s: Sample): boolean {
+  const lim = -Math.abs(c.rules.marketCrashPct);
+  const { solChange1hPct: sol, btcChange1hPct: btc } = s.market;
+  return (sol !== null && sol <= lim) || (btc !== null && btc <= lim);
+}
+
+function cexPoints(c: Contract, s: Sample, k: CexVenueKpi, crash: boolean): Point[] {
+  const r = s.cex.find((x) => x.exchangeId === k.exchangeId);
+  const base = { t: s.t, hour: hourOf(s.t), minute: minuteOf(s.t), venue: k.exchangeId, crash, anomaly: !!r?.isAnomaly };
+  if (!r || !r.found) {
+    return (["spread", "depth"] as Component[]).map((component) => ({
+      ...base, component, value: null, threshold: component === "spread" ? k.maxSpreadPct : k.minDepthUsd,
+      status: "nodata" as HourStatus, reason: "No ticker returned for this venue", outage: false,
+    }));
+  }
+  const ageMin = r.lastTradedAt ? (Date.parse(s.t) - Date.parse(r.lastTradedAt)) / 60000 : Infinity;
+  const outage = r.isStale || ageMin > c.rules.staleMinutes;
+  const depth = r.depthUpUsd !== null && r.depthDownUsd !== null ? Math.min(r.depthUpUsd, r.depthDownUsd) : null;
+  const spreadOk = r.spreadPct !== null && r.spreadPct <= k.maxSpreadPct && !r.isAnomaly;
+  const depthOk = depth !== null && depth >= k.minDepthUsd;
+  const judge = (ok: boolean): { status: HourStatus; reason?: string } => {
+    if (ok) return { status: "met" };
+    if (outage) return { status: "excused", reason: "Exchange looked down: stale ticker or no recent trade" };
+    if (crash) return { status: "excused", reason: "Market-wide drop in this hour" };
+    return { status: "missed" };
+  };
+  return [
+    { ...base, component: "spread", value: r.spreadPct, threshold: k.maxSpreadPct, outage, ...judge(spreadOk),
+      ...(r.isAnomaly && !outage ? { reason: "CoinGecko flagged this ticker as anomalous" } : {}) },
+    { ...base, component: "depth", value: depth, threshold: k.minDepthUsd, outage, ...judge(depthOk) },
+  ];
+}
+
+function poolPoint(c: Contract, s: Sample, k: PoolKpi, crash: boolean): Point {
+  const r = s.pools.find((x) => x.address === k.address);
+  const base = { t: s.t, hour: hourOf(s.t), minute: minuteOf(s.t), component: "pool" as Component, venue: k.address,
+    threshold: k.minMakerLiquidityUsd, crash, outage: false, anomaly: false };
+  if (!r || r.makerLiquidityUsd === null) return { ...base, value: null, status: "nodata", reason: "No pool reading" };
+  const ok = r.makerLiquidityUsd >= k.minMakerLiquidityUsd;
+  if (ok) return { ...base, value: r.makerLiquidityUsd, status: "met" };
+  if (crash) return { ...base, value: r.makerLiquidityUsd, status: "excused", reason: "Market-wide drop lowered the value of the maker's position" };
+  return { ...base, value: r.makerLiquidityUsd, status: "missed" };
+}
+
+const key = (component: Component, venue: string) => `${component}|${venue}`;
+
+export function judgeDay(input: JudgeInput): DayJudgment {
+  const { contract: c, day } = input;
+  const samples = input.samples.filter((s) => s.t.slice(0, 10) === day).sort((a, b) => a.t.localeCompare(b.t));
+  const findings: Finding[] = [];
+  const fee = dailyFeeUsd(c);
+
+  // 1. Points
+  let points: Point[] = [];
+  const crashHours = new Set<number>();
+  for (const s of samples) {
+    const crash = isCrash(c, s);
+    if (crash) crashHours.add(hourOf(s.t));
+    for (const k of c.venues.cex) points.push(...cexPoints(c, s, k, crash));
+    for (const k of c.venues.pools) points.push(poolPoint(c, s, k, crash));
+  }
+
+  // 2. Snapshot gaming: liquidity that shows up mostly near the top of the hour.
+  const edge = c.rules.edgeMinutes;
+  const nearEdge = (m: number) => m < edge || m >= 60 - edge;
+  const series = new Map<string, Point[]>();
+  for (const p of points) {
+    const k = key(p.component, p.venue);
+    if (!series.has(k)) series.set(k, []);
+    series.get(k)!.push(p);
+  }
+  for (const [k, pts] of series) {
+    const [component, venue] = k.split("|") as [Component, string];
+    if (component === "spread") continue;
+    const judged = pts.filter((p) => p.status === "met" || p.status === "missed");
+    const a = judged.filter((p) => nearEdge(p.minute));
+    const b = judged.filter((p) => !nearEdge(p.minute));
+    if (a.length < 4 || b.length < 8) continue;
+    const ra = a.filter((p) => p.status === "met").length / a.length;
+    const rb = b.filter((p) => p.status === "met").length / b.length;
+    if (ra - rb >= 0.35) {
+      for (const p of a) if (p.status === "met") { p.status = "missed"; p.reason = "Met only near the top of the hour"; }
+      findings.push({
+        kind: "snapshot_gaming", severity: "serious", venue,
+        title: `${COMPONENT_LABEL[component]} on ${venueName(c, component, venue)} appears mostly on the hour`,
+        detail: `Met in ${Math.round(ra * 100)}% of samples within ${edge} minutes of the hour, but only ${Math.round(rb * 100)}% at other times. Earnest samples at random times, so liquidity timed for hourly snapshots does not count.`,
+        evidence: { nearHourMetRate: round2(ra), otherMetRate: round2(rb), nearHourSamples: a.length, otherSamples: b.length },
+      });
+    }
+  }
+
+  // 3. Hour cells
+  const sampledHours = new Set(samples.map((s) => hourOf(s.t)));
+  const nowIso = input.now ?? new Date().toISOString();
+  const isFuture = (h: number) => `${day}T${String(h).padStart(2, "0")}:00:00Z` > nowIso;
+  const cells: HourCell[] = [];
+  const venuesByComponent: [Component, string][] = [
+    ...c.venues.cex.flatMap((k) => [["spread", k.exchangeId], ["depth", k.exchangeId]] as [Component, string][]),
+    ...c.venues.pools.map((k) => ["pool", k.address] as [Component, string]),
+  ];
+  for (const [component, venue] of venuesByComponent) {
+    const pts = series.get(key(component, venue)) ?? [];
+    const threshold = component === "pool"
+      ? c.venues.pools.find((p) => p.address === venue)!.minMakerLiquidityUsd
+      : component === "spread"
+        ? c.venues.cex.find((x) => x.exchangeId === venue)!.maxSpreadPct
+        : c.venues.cex.find((x) => x.exchangeId === venue)!.minDepthUsd;
+    for (let hour = 0; hour < 24; hour++) {
+      const hp = pts.filter((p) => p.hour === hour);
+      const values = hp.map((p) => p.value).filter((v): v is number => v !== null);
+      const value = median(values);
+      if (isFuture(hour)) {
+        cells.push({ hour, component, venue, status: "nodata", samples: 0, metSamples: 0, value: null, threshold, reason: "Hour not reached yet" });
+        continue;
+      }
+      if (!sampledHours.has(hour)) {
+        cells.push({ hour, component, venue, status: "nodata", samples: 0, metSamples: 0, value: null, threshold, reason: "Earnest recorded no samples this hour" });
+        continue;
+      }
+      const met = hp.filter((p) => p.status === "met").length;
+      const missed = hp.filter((p) => p.status === "missed").length;
+      const excused = hp.filter((p) => p.status === "excused");
+      let status: HourStatus;
+      let reason: string | undefined;
+      if (met + missed === 0) {
+        status = excused.length ? "excused" : "nodata";
+        reason = excused[0]?.reason ?? hp[0]?.reason;
+      } else if (met / (met + missed) >= 0.5) {
+        status = "met";
+      } else {
+        status = "missed";
+        reason = hp.find((p) => p.status === "missed" && p.reason)?.reason;
+      }
+      cells.push({ hour, component, venue, status, samples: hp.length, metSamples: met, value, threshold, reason });
+    }
+  }
+
+  // Findings about conditions outside the maker's control.
+  if (crashHours.size) {
+    const hrs = [...crashHours].sort((a, b) => a - b);
+    findings.push({
+      kind: "market_crash", severity: "info", hours: hrs,
+      title: `Market-wide drop in ${hrs.length} hour${hrs.length > 1 ? "s" : ""}`,
+      detail: `SOL or BTC fell ${c.rules.marketCrashPct}% or more within an hour. Misses in those hours are excused: no maker holds a book through a crash like that.`,
+    });
+  }
+  for (const k of c.venues.cex) {
+    const hrs = [...new Set(points.filter((p) => p.venue === k.exchangeId && p.outage).map((p) => p.hour))].sort((a, b) => a - b);
+    if (hrs.length) findings.push({
+      kind: "exchange_outage", severity: "info", venue: k.exchangeId, hours: hrs,
+      title: `${k.exchangeName} looked down in ${hrs.length} hour${hrs.length > 1 ? "s" : ""}`,
+      detail: `CoinGecko marked the ticker stale, or the last trade was older than ${c.rules.staleMinutes} minutes. The maker can't be blamed for an exchange outage.`,
+    });
+    const anomalies = points.filter((p) => p.venue === k.exchangeId && p.anomaly && p.component === "spread").length;
+    if (anomalies) findings.push({
+      kind: "anomalous_ticker", severity: "warn", venue: k.exchangeId,
+      title: `${anomalies} anomalous readings on ${k.exchangeName}`,
+      detail: "CoinGecko flagged the ticker as anomalous, so a tight spread in those samples does not count toward the KPI.",
+    });
+  }
+  const offline = Array.from({ length: 24 }, (_, h) => h).filter((h) => !sampledHours.has(h));
+  const now = nowIso;
+  const dayOver = now >= `${day}T23:59:59Z` || now.slice(0, 10) > day;
+  const pastHours = dayOver ? offline : offline.filter((h) => `${day}T${String(h).padStart(2, "0")}:59:59Z` < now);
+  if (pastHours.length && samples.length) findings.push({
+    kind: "agent_offline", severity: "info", hours: pastHours,
+    title: `Earnest recorded nothing in ${pastHours.length} hour${pastHours.length > 1 ? "s" : ""}`,
+    detail: "These hours count in the maker's favour. A gap in Earnest's own recording is never held against them.",
+  });
+
+  // 4. Breaches: two or more consecutive missed hours on one KPI and venue.
+  const breaches: Breach[] = [];
+  for (const [component, venue] of venuesByComponent) {
+    const row = cells.filter((x) => x.component === component && x.venue === venue).sort((a, b) => a.hour - b.hour);
+    let start = -1;
+    for (let h = 0; h <= 24; h++) {
+      const missed = h < 24 && row[h]?.status === "missed";
+      if (missed && start < 0) start = h;
+      if (!missed && start >= 0) {
+        if (h - start >= 2) {
+          const run = row.slice(start, h);
+          const vals = run.map((x) => x.value).filter((v): v is number => v !== null);
+          const worst = vals.length ? (component === "spread" ? Math.max(...vals) : Math.min(...vals)) : null;
+          breaches.push({
+            id: `${c.id}:${day}:${component}:${venue}:${start}`, contractId: c.id, day, component, venue,
+            venueName: venueName(c, component, venue), fromHour: start, toHour: h - 1, hours: h - start,
+            worstValue: worst, threshold: run[0].threshold,
+          });
+        }
+        start = -1;
+      }
+    }
+  }
+  for (const b of breaches) findings.push({
+    kind: "breach", severity: "warn", venue: b.venue, hours: range(b.fromHour, b.toHour),
+    title: `${COMPONENT_LABEL[b.component]} on ${b.venueName} missed for ${b.hours} hours`,
+    detail: `${hh(b.fromHour)}–${hh(b.toHour + 1)} UTC. ${describeWorst(b)}`,
+  });
+
+  // 5. Maker explanations, checked against the data before they change anything.
+  const explanations = (input.explanations ?? []).filter((e) => e.day === day);
+  let graceUsed = 0;
+  const graceBefore = input.graceUsedBefore ?? 0;
+  for (const e of explanations) {
+    const window = cells.filter((x) => x.hour >= e.fromHour && x.hour <= e.toHour && (!e.venue || x.venue === e.venue));
+    const missedCells = window.filter((x) => x.status === "missed");
+    const missedHours = new Set(missedCells.map((x) => x.hour)).size;
+    let accepted = false;
+    let why = "";
+    const winSamples = samples.filter((s) => { const h = hourOf(s.t); return h >= e.fromHour && h <= e.toHour; });
+    if (e.category === "exchange_outage") {
+      const venues = e.venue ? c.venues.cex.filter((k) => k.exchangeId === e.venue) : c.venues.cex;
+      const signs = winSamples.flatMap((s) => venues.map((k) => s.cex.find((r) => r.exchangeId === k.exchangeId)))
+        .filter((r) => !r || !r.found || r.isStale);
+      const stale = points.filter((p) => p.outage && p.hour >= e.fromHour && p.hour <= e.toHour && (!e.venue || p.venue === e.venue)).length;
+      accepted = stale + signs.length > 0;
+      why = accepted
+        ? `CoinGecko data shows the venue degraded in that window (${stale + signs.length} stale or missing readings).`
+        : "CoinGecko showed the exchange trading normally in that window, with fresh tickers, so the outage claim isn't supported.";
+    } else if (e.category === "market_move") {
+      const half = -Math.abs(c.rules.marketCrashPct) / 2;
+      const moved = winSamples.filter((s) => (s.market.solChange1hPct ?? 0) <= half || (s.market.btcChange1hPct ?? 0) <= half).length;
+      accepted = moved > 0;
+      why = accepted
+        ? `SOL or BTC fell at least ${Math.abs(half)}% within an hour during that window (${moved} samples).`
+        : "The wider market was calm in that window, so a market move doesn't explain the gap.";
+    } else if (e.category === "maintenance") {
+      const left = c.rules.graceHoursPerMonth - graceBefore - graceUsed;
+      accepted = missedHours > 0 && missedHours <= left;
+      why = accepted
+        ? `Counted against the contract's maintenance allowance: ${missedHours} of ${left} remaining grace hours this month.`
+        : `The contract allows ${c.rules.graceHoursPerMonth} grace hours a month and only ${Math.max(0, left)} remain, fewer than the ${missedHours} hours claimed.`;
+      if (accepted) graceUsed += missedHours;
+    } else {
+      accepted = false;
+      why = "The contract has no clause that excuses this. The founder can still choose to release the money.";
+    }
+    if (accepted) for (const x of missedCells) { x.status = "excused"; x.reason = `Maker's explanation checked out: ${e.statement}`; }
+    findings.push({
+      kind: accepted ? "explanation_accepted" : "explanation_rejected",
+      severity: accepted ? "info" : "warn",
+      hours: range(e.fromHour, e.toHour),
+      title: accepted ? "Maker's explanation accepted" : "Maker's explanation not supported",
+      detail: `“${e.statement}” ${why}`,
+      evidence: { category: e.category, callId: e.callId },
+    });
+  }
+
+  // 6. Loaned tokens sold into the market.
+  let loanBreach = false;
+  if (c.loan) {
+    const t = (input.trades ?? []).filter((x) => x.t.slice(0, 10) === day);
+    const sold = t.filter((x) => x.side === "sell").reduce((a, x) => a + x.tokenAmount, 0);
+    const bought = t.filter((x) => x.side === "buy").reduce((a, x) => a + x.tokenAmount, 0);
+    const net = sold - bought;
+    if (net > c.loan.maxNetSellPerDay) {
+      loanBreach = true;
+      findings.push({
+        kind: "loan_sale", severity: "serious",
+        title: `Maker wallets sold ${fmtNum(net)} ${c.token.symbol} net`,
+        detail: `The contract allows ${fmtNum(c.loan.maxNetSellPerDay)} a day from the ${fmtNum(c.loan.amount)} lent. Selling loaned tokens is dumping, not market making, so the whole day is held until the founder decides.`,
+        evidence: { sold, bought, net, trades: t.filter((x) => x.side === "sell").slice(0, 20).map((x) => x.txHash) },
+      });
+    }
+  }
+
+  // 7. Scores
+  const weights = c.weights;
+  const components: ComponentScore[] = [];
+  for (const component of ["spread", "depth", "pool"] as Component[]) {
+    const cs = cells.filter((x) => x.component === component && !isFuture(x.hour));
+    if (!cs.length) continue;
+    const met = cs.filter((x) => x.status === "met").length;
+    const missed = cs.filter((x) => x.status === "missed").length;
+    const excused = cs.filter((x) => x.status === "excused" || x.status === "nodata").length;
+    const total = met + missed + excused;
+    components.push({ component, weight: weights[component], met, missed, excused, score: total ? (met + excused) / total : 1 });
+  }
+  const wsum = components.reduce((a, x) => a + x.weight, 0) || 1;
+  let score = components.reduce((a, x) => a + x.weight * x.score, 0) / wsum;
+  if (loanBreach) score = 0;
+  score = Math.round(score * 10000) / 10000;
+
+  const proposedPay = round2(fee * score);
+  const heldShare = fee ? (fee - proposedPay) / fee : 0;
+  const needsFounder = loanBreach || heldShare > c.rules.founderApprovalHoldPct / 100;
+  const founder = input.founder && input.founder.day === day ? input.founder : undefined;
+  let payUsd = proposedPay;
+  if (founder) {
+    if (founder.choice === "release_full") payUsd = fee;
+    else if (founder.choice === "release_pct") payUsd = round2(fee * Math.min(100, Math.max(0, founder.releasePct ?? 0)) / 100);
+    findings.push({
+      kind: "founder_decision", severity: "info",
+      title: founder.choice === "approve_hold" ? `${c.team.founderName} approved the hold`
+        : founder.choice === "release_full" ? `${c.team.founderName} released the full day`
+        : `${c.team.founderName} released ${founder.releasePct}%`,
+      detail: founder.statement,
+      evidence: { callId: founder.callId },
+    });
+  }
+  const status = !dayOver ? "open" : needsFounder && !founder ? "awaiting_founder" : "ready";
+  const sources = new Set(samples.map((s) => s.source));
+
+  return {
+    contractId: c.id, day, dailyFeeUsd: fee, cells, components, findings, breaches, explanations,
+    founder, score, payUsd, heldUsd: round2(fee - payUsd), status, needsFounder, graceHoursUsed: graceUsed,
+    sampleCount: samples.length,
+    source: sources.size > 1 ? "mixed" : sources.has("preview") ? "preview" : "live",
+  };
+}
+
+const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+export const hh = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
+export function fmtNum(n: number): string {
+  return Math.abs(n) >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : Math.abs(n) >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+}
+export function fmtUsd(n: number, digits = 0): string {
+  return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: digits });
+}
+function describeWorst(b: Breach): string {
+  if (b.worstValue === null) return "No readings in the window.";
+  if (b.component === "spread") return `Spread reached ${b.worstValue.toFixed(2)}% against a ${b.threshold}% limit.`;
+  return `Lowest reading ${fmtUsd(b.worstValue)} against ${fmtUsd(b.threshold)} contracted.`;
+}

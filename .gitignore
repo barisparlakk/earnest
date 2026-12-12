@@ -1,0 +1,12 @@
+node_modules
+.next
+dist
+.env
+.env.local
+data/
+!data/.gitkeep
+keys/
+*.log
+.DS_Store
+AGENTS.md
+CLAUDE.md
