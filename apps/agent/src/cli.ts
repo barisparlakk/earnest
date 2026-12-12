@@ -7,7 +7,7 @@ import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
 import { balances, initVault, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
-import { createStandin } from "./standin";
+import { createBookStandin, createStandin } from "./standin";
 import { DATA_DIR, log } from "./paths";
 
 const store = openStore(DATA_DIR);
@@ -109,8 +109,16 @@ async function main() {
         const c = JSON.parse(readFileSync(rest[0], "utf8")) as Contract;
         await store.saveContract({ ...c, sample: false });
         log(`Saved ${c.id}. The agent picks it up on its next round.`);
+      } else if (sub === "retire") {
+        // Stops reading and paying from that day on. Earlier days keep their record and are still settled.
+        const [id, from, ...why] = rest;
+        if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(from ?? "") || !why.length) throw new Error("Usage: pnpm earnest contract retire <id> <first day not covered, YYYY-MM-DD> <reason>");
+        const c = await pick(id);
+        if (from <= c.term.start) throw new Error(`${c.id} starts on ${c.term.start}; retire it from a later day.`);
+        await store.saveContract({ ...c, retired: { from, reason: why.join(" ") } });
+        log(`${c.id} retired from ${from}. Days before it are still settled.`);
       } else {
-        for (const c of await store.listContracts()) console.log(`${c.id}  ${c.token.symbol} with ${c.maker.name}  ${c.term.start} to ${c.term.end}`);
+        for (const c of await store.listContracts()) console.log(`${c.id}  ${c.token.symbol} with ${c.maker.name}  ${c.term.start} to ${c.term.end}${c.retired ? `, retired from ${c.retired.from}` : ""}`);
       }
       return;
     }
@@ -170,11 +178,13 @@ async function main() {
     }
 
     case "standin": {
-      const c = await createStandin(store, sub);
+      const c = sub === "--books" ? await createBookStandin(store, rest[0] ?? "") : await createStandin(store, sub);
       console.log(`\nSaved ${c.id}: ${c.label}`);
-      console.log(`  pool       ${c.venues.pools[0].address}`);
-      console.log(`  maker      ${c.maker.wallets[0]} (a real wallet: the pool's most active large liquidity provider)`);
-      console.log(`  pool term  at least $${c.venues.pools[0].minMakerLiquidityUsd.toLocaleString("en-US")} of that wallet's liquidity`);
+      for (const p of c.venues.pools) {
+        console.log(`  pool       ${p.address}`);
+        console.log(`  maker      ${c.maker.wallets[0]} (a real wallet: the pool's most active large liquidity provider)`);
+        console.log(`  pool term  at least $${p.minMakerLiquidityUsd.toLocaleString("en-US")} of that wallet's liquidity`);
+      }
       for (const v of c.venues.cex) console.log(`  ${v.exchangeName.padEnd(10)} spread under ${v.maxSpreadPct}%, ±2% depth at least $${v.minDepthUsd.toLocaleString("en-US")}`);
       if (!c.venues.cex.length) console.log("  no exchange listing with depth, so pool terms only");
       console.log(`  vault      ${c.escrow.vault} (devnet)`);
@@ -201,8 +211,10 @@ async function main() {
   pnpm earnest check [id]             one reading, printed, not saved
   pnpm earnest discover <mint>        pools for a token and their largest liquidity providers
   pnpm earnest standin [mint]         set up a stand-in contract on a real pool, until a client's arrives
+  pnpm earnest standin --books <id>   a stand-in judged on a listed token's exchange order books
   pnpm earnest contract add <file>    add a contract saved from the web app
   pnpm earnest contract list
+  pnpm earnest contract retire <id> <day> <reason>   stop a contract from that day on
   pnpm earnest escrow init            make the devnet vault key
   pnpm earnest escrow status [id]     vault SOL and USDC
   pnpm earnest escrow open [id]       write the contract's terms hash on chain
