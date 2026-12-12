@@ -39,7 +39,7 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
             <Seal hours={sealHours(j.cells)} hash={d.sha256} size={340} label={`Seal for ${fmtDay(j.day)}: ${pct(j.score)} earned`} />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div>
-                <div className="small">{j.status === "open" ? "Earned so far" : "Paid to maker"}</div>
+                <div className="small">{j.status === "open" ? "Earned so far" : sent ? "Paid to maker" : "Earned by the maker"}</div>
                 <div className="figure num" style={{ fontSize: 34 }}>{usd(j.payUsd)}</div>
               </div>
               <div>

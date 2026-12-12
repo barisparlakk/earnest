@@ -165,7 +165,7 @@ export default async function Home() {
               </div>
               <div className="specimen" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <span className="code" style={{ fontSize: 13.5 }}>{feature.memo}</span>
-                <span className="small">Paid {usd(fj.payUsd)} to the maker, held {usd(fj.heldUsd)}.</span>
+                <span className="small">In the sample, {usd(fj.payUsd)} earned by the maker and {usd(fj.heldUsd)} held.</span>
               </div>
             </li>
           </ol>

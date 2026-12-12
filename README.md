@@ -1,6 +1,6 @@
 # Earnest
 
-Escrow for market-making retainers. A token team puts its market maker's monthly fee in escrow on Solana. Earnest reads the market at random moments all day, judges every hour against the contract's terms, calls the maker when something is off, and each day releases only the share that was earned, with a hash of the evidence on chain.
+Escrow for market-making retainers. A token team puts its market maker's monthly fee in escrow on Solana. Earnest reads the market at random moments all day, judges every hour against the contract's terms, asks the maker on a voice call when something is off, and each day releases only the share that was earned, with a hash of the evidence on chain.
 
 Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everything in this repo was written during the hackathon; the first commit is from 12 December 2026.
 

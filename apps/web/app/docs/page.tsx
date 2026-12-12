@@ -52,8 +52,8 @@ export default async function Docs() {
               <p>
                 A token team and a market maker agree on terms: how tight the spread stays, how much money it takes to move the price
                 2% on each exchange, and how much liquidity the maker&rsquo;s own wallets keep in the team&rsquo;s pool. The team puts the
-                month&rsquo;s fee in escrow. Earnest reads the market at random moments, judges every hour against those terms, calls
-                the maker when something is off, and each day pays out the share that was earned.
+                month&rsquo;s fee in escrow. Earnest reads the market at random moments, judges every hour against those terms, asks
+                the maker on a voice call when something is off, and each day pays out the share that was earned.
               </p>
               <p>Four parts do the work:</p>
               <ul>
