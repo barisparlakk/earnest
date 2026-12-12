@@ -42,7 +42,9 @@ async function run() {
     if (Date.now() - lastTrades > 30 * 60_000) lastTrades = Date.now();
     if (Date.now() - lastSettle > 10 * 60_000) {
       lastSettle = Date.now();
-      for (const c of contracts) await settleDue(store, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
+      // Only contracts opened from this machine (escrow open wrote their terms hash) are paid from the vault.
+      // A contract added through the web app is recorded but never paid until its escrow is opened here.
+      for (const c of contracts.filter((x) => x.escrow.termsTx)) await settleDue(store, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
     }
     const wait = 120 + Math.random() * 420;
     log(`next reading in ${Math.round(wait / 60 * 10) / 10} min`);
