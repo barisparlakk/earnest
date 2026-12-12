@@ -3,7 +3,7 @@ import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 
 export const ROOT = path.resolve(import.meta.dirname, "../../..");
-export const DATA_DIR = process.env.EARNEST_DATA_DIR ?? path.join(ROOT, "data");
+export const DATA_DIR = process.env.EARNEST_DATA_DIR || path.join(ROOT, "data");
 export const KEYS_DIR = path.join(ROOT, "keys");
 export const ENV_FILE = path.join(ROOT, ".env");
 export const VAULT_FILE = path.join(KEYS_DIR, "vault.json");

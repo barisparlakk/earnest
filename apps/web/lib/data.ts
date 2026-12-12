@@ -18,7 +18,7 @@ export interface View extends Ledger {
 }
 
 /** Where the agent writes. Defaults to <repo>/data. */
-export const DATA_DIR = process.env.EARNEST_DATA_DIR ?? path.resolve(process.cwd(), "../../data");
+export const DATA_DIR = process.env.EARNEST_DATA_DIR || path.resolve(process.cwd(), "../../data");
 
 /** The sample contract, plus any calls or decisions recorded against it here. */
 export function getPreview(): Promise<View> {

@@ -12,7 +12,7 @@ export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDL
 
 export function connection(network: Contract["escrow"]["network"] = "devnet") {
   if (network !== "devnet") throw new Error("Earnest only writes to devnet during the hackathon.");
-  return new Connection(process.env.SOLANA_RPC_URL ?? clusterApiUrl("devnet"), "confirmed");
+  return new Connection(process.env.SOLANA_RPC_URL || clusterApiUrl("devnet"), "confirmed");
 }
 
 export function vault(): Keypair {
