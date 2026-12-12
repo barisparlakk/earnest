@@ -326,7 +326,7 @@ export default async function Home() {
           <h2 className="display" style={{ fontSize: "clamp(44px, 6vw, 92px)", maxWidth: 12 + "em" }}>Pay for the hours that happened.</h2>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
             <Link href="/app/new" className="btn btn-ink">Set up a contract</Link>
-            <Link href="/app" className="btn btn-line">See the sample contract</Link>
+            <Link href="/app/contracts/EAR-0001" className="btn btn-line">See the sample contract</Link>
           </div>
         </section>
       </main>
