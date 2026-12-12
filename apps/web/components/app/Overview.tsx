@@ -10,6 +10,8 @@ import { ledgerRows } from "@/lib/ledger";
 export function Overview({ v }: { v: View }) {
   const c = v.contract;
   const today = v.days[v.days.length - 1];
+  // A retired contract has no open day: its last day is shown as the last one, not as today.
+  const live = today?.judgment.status === "open";
   const closed = v.days.filter((d) => d.judgment.status !== "open");
   const waiting = v.days.filter((d) => d.judgment.status === "awaiting_founder");
   const base = `/app/contracts/${c.id}`;
@@ -34,7 +36,9 @@ export function Overview({ v }: { v: View }) {
           {[
             { k: paidWord, v: usd(v.totals.paidUsd), sub: `${v.totals.settledDays} days settled` },
             { k: "Held in escrow", v: usd(v.totals.heldUsd), sub: "Founder can still release it", stamp: v.totals.heldUsd > 0 },
-            { k: "Earned today so far", v: usd(v.totals.earnedOpenUsd), sub: today ? `of ${usd(today.judgment.dailyFeeUsd)}, at the rate so far` : "" },
+            live || !c.retired
+              ? { k: "Earned today so far", v: usd(v.totals.earnedOpenUsd), sub: today ? `of ${usd(today.judgment.dailyFeeUsd)}, at the rate so far` : "" }
+              : { k: "Retired", v: fmtDay(c.retired.from, { day: "numeric", month: "short" }), sub: "No readings or pay after this" },
             { k: "Readings", v: v.readings.toLocaleString("en-US"), sub: v.lastReadingAt ? `Last at ${fmtTime(v.lastReadingAt)}` : "Waiting for the first one" },
           ].map((x) => (
             <div key={x.k} className="stat">
@@ -48,8 +52,8 @@ export function Overview({ v }: { v: View }) {
         {today && (
           <section style={{ marginTop: 56 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 16, flexWrap: "wrap", marginBottom: 22 }}>
-              <h2 className="h3" style={{ fontSize: 26, fontWeight: 420 }}>Today, {fmtDay(today.judgment.day, { day: "numeric", month: "long" })}</h2>
-              <Link className="link small" href={`${base}/${today.judgment.day}`}>Open today&rsquo;s statement</Link>
+              <h2 className="h3" style={{ fontSize: 26, fontWeight: 420 }}>{live ? "Today" : "Last day"}, {fmtDay(today.judgment.day, { day: "numeric", month: "long" })}</h2>
+              <Link className="link small" href={`${base}/${today.judgment.day}`}>{live ? <>Open today&rsquo;s statement</> : "Open its statement"}</Link>
             </div>
             <div className="cert"><div className="cert-in today-panel">
               <div className="today-seal">

@@ -1,6 +1,7 @@
 import { judgeDay } from "./judge";
 import { buildEvidence, memoFor } from "./evidence";
 import { addDays, dayOf } from "./util";
+import { lastDay } from "./fees";
 import type {
   CallRecord, Contract, Day, DayJudgment, FounderDecision, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
 } from "./types";
@@ -40,7 +41,8 @@ export async function buildLedger(input: LedgerInput): Promise<Ledger> {
   const today = dayOf(input.now);
   const first = samples.length ? samples.reduce((m, s) => (s.t < m ? s.t : m), samples[0].t).slice(0, 10) : today;
   const start: Day = first > c.term.start ? first : c.term.start;
-  const end: Day = today < c.term.end ? today : c.term.end;
+  const last = lastDay(c);
+  const end: Day = today < last ? today : last;
   const days: LedgerDay[] = [];
   const graceByMonth = new Map<string, number>();
   for (let day = start; day <= end; day = addDays(day, 1)) {

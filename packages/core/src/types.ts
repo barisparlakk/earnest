@@ -31,6 +31,11 @@ export interface Contract {
   sample: boolean;
   /** A real token and pool, with its largest liquidity provider playing the maker, until a client's own arrive. */
   standin?: boolean;
+  /**
+   * Set when a contract stops before its term ends, for example a stand-in replaced by another. Days from `from`
+   * on aren't read, judged or paid; earlier days keep their record and are still settled. Not part of the terms.
+   */
+  retired?: { from: Day; reason: string };
   createdAt: Iso;
   token: { symbol: string; name: string; mint: string; coingeckoId?: string; decimals?: number; imageUrl?: string };
   team: { name: string; founderName: string; refundWallet?: string };
