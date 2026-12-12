@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { Statement } from "@/components/Statement";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { Transcript } from "@/components/app/Transcript";
 import { fmtDay, getView } from "@/lib/data";
 
@@ -29,6 +30,7 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
           </nav>
         </ContractTitle>
         <Statement c={v.contract} d={d} />
+        <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
         {calls.length > 0 && (
           <section style={{ marginTop: 56 }}>
             <h2 className="h3" style={{ fontSize: 24, fontWeight: 440, marginBottom: 18 }}>Calls about this day</h2>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { Seal } from "@/components/Seal";
@@ -39,6 +40,7 @@ export default async function Statements({ params }: { params: Promise<{ id: str
             </tbody>
           </table>
         </TableScroll>
+        <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
       </main>
     </>
   );

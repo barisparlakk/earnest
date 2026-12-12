@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Seal } from "../Seal";
 import { LedgerGrid } from "../LedgerGrid";
+import { CoinGeckoCredit } from "../CoinGeckoCredit";
 import { AppHeader } from "./AppHeader";
 import { ContractTitle } from "./ContractTitle";
 import { fmtDay, fmtTime, pct, sealHours, usd, type View } from "@/lib/data";
@@ -57,6 +58,7 @@ export function Overview({ v }: { v: View }) {
               </div>
               <div style={{ minWidth: 0 }}><LedgerGrid rows={ledgerRows(c, today.judgment)} /></div>
             </div></div>
+            <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
           </section>
         )}
 

@@ -257,3 +257,8 @@ details.faq p { margin: 12px 0 0; max-width: 46em; color: var(--ink-2); }
 .tabs { display: flex; gap: 26px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 @media (max-width: 520px) { .tabs { gap: 12px; justify-content: space-between; } }
+
+/* Coingecko attribution: the official mark, unaltered, on the paper background it was drawn for. */
+.cg-credit { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; margin: 0; }
+.cg-credit-link { display: inline-flex; align-items: center; min-height: 44px; }
+.cg-credit-link img { display: block; height: 22px; width: auto; }

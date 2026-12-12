@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Microprint } from "./Microprint";
 import { Wordmark } from "./Wordmark";
+import { CoinGeckoCredit } from "./CoinGeckoCredit";
 
 export function SiteFooter() {
   return (
@@ -19,9 +20,12 @@ export function SiteFooter() {
           <Link href="/makers">For market makers</Link>
           <Link href="/docs">Docs and FAQ</Link>
         </div>
-        <p className="small" style={{ margin: 0 }}>
-          Earnest runs on Solana devnet during the Long Tail hackathon. Market data is read from mainnet through CoinGecko. No real funds move.
-        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <p className="small" style={{ margin: 0 }}>
+            Earnest runs on Solana devnet during the Long Tail hackathon. Market data is read from mainnet through CoinGecko. No real funds move.
+          </p>
+          <CoinGeckoCredit lead="Data powered by" />
+        </div>
       </div>
     </footer>
   );
