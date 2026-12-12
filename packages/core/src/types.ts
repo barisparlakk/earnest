@@ -78,6 +78,8 @@ export interface CexReading {
   isStale: boolean;
   isAnomaly: boolean;
   lastTradedAt: Iso | null;
+  /** When CoinGecko last fetched this ticker from the exchange. Missing in readings taken before 12 Dec 2026. */
+  lastFetchAt?: Iso | null;
   volumeUsd: number | null;
   priceUsd: number | null;
 }
@@ -245,6 +247,8 @@ export interface DayJudgment {
   needsFounder: boolean;
   graceHoursUsed: number;
   sampleCount: number;
+  /** Contract hours of the day that have ended, and how many of them Earnest has readings for. */
+  coverage: { hours: number; recorded: number };
   source: "live" | "preview" | "mixed";
 }
 
@@ -265,6 +269,20 @@ export interface Settlement {
   network: "devnet" | "mainnet-beta";
   status: "pending" | "confirmed" | "failed" | "dry_run";
   error?: string;
+}
+
+/**
+ * The exact evidence a payment's memo hashes, saved before the money moves. Later rows (a liquidity event
+ * indexed late, a rule fixed in code) change what the ledger would compute today, never what was paid on.
+ */
+export interface FrozenEvidence {
+  /** The sha256, which is also the row's key. */
+  id: string;
+  contractId: string;
+  day: Day;
+  at: Iso;
+  sha256: string;
+  canonical: string;
 }
 
 export interface CallRecord {

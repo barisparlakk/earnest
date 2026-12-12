@@ -151,3 +151,45 @@ describe("ledger and evidence", () => {
     expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
   });
 });
+
+describe("coverage", () => {
+  it("doesn't count hours before the contract opened, either way", () => {
+    const opened = { ...c, createdAt: `${DAY}T18:02:00Z` };
+    const j = judgeDay({ contract: opened, day: DAY, samples: day().filter((s) => s.t >= `${DAY}T18`), now: NOW });
+    expect(j.coverage).toEqual({ hours: 6, recorded: 6 });
+    expect(j.findings.some((f) => f.kind === "agent_offline")).toBe(false);
+    expect(j.cells.find((x) => x.hour === 3)?.reason).toBe("Before the contract opened");
+    expect(j.status).toBe("ready");
+  });
+
+  it("holds a day with readings in under half its hours for the founder", () => {
+    const j = judge(day().filter((s) => s.t.slice(11, 13) < "10"));
+    expect(j.coverage).toEqual({ hours: 24, recorded: 10 });
+    expect(j.findings.find((f) => f.kind === "agent_offline")?.severity).toBe("warn");
+    expect(j.needsFounder).toBe(true);
+    expect(j.status).toBe("awaiting_founder");
+  });
+
+  it("holds a day with no readings at all instead of paying it in full", () => {
+    const j = judge([]);
+    expect(j.coverage).toEqual({ hours: 24, recorded: 0 });
+    expect(j.status).toBe("awaiting_founder");
+  });
+
+  it("notes a small recording gap but still pays it in the maker's favour", () => {
+    const j = judge(day().filter((s) => !["04", "05"].includes(s.t.slice(11, 13))));
+    expect(j.coverage).toEqual({ hours: 24, recorded: 22 });
+    expect(j.findings.find((f) => f.kind === "agent_offline")).toMatchObject({ severity: "info", hours: [4, 5] });
+    expect(j.score).toBe(1);
+    expect(j.status).toBe("ready");
+  });
+
+  it("doesn't excuse a thin book whose last trade is old while the ticker is fresh", () => {
+    const s = day((h) => (h >= 10 && h <= 12 ? { gateDepth: 5000 } : {})).map((x) => ({
+      ...x, cex: x.cex.map((r) => ({ ...r, lastTradedAt: `${DAY}T00:00:00Z`, lastFetchAt: x.t })),
+    }));
+    const j = judge(s);
+    expect(j.findings.some((f) => f.kind === "exchange_outage")).toBe(false);
+    expect(j.breaches).toHaveLength(1);
+  });
+});

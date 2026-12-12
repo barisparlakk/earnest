@@ -89,6 +89,7 @@ export async function takeSample(cg: CoinGecko, c: Contract, events: LiquidityEv
         spreadPct: num(match.bid_ask_spread_percentage), depthUpUsd: num(match.cost_to_move_up_usd), depthDownUsd: num(match.cost_to_move_down_usd),
         isStale: !!match.is_stale, isAnomaly: !!match.is_anomaly,
         lastTradedAt: match.last_traded_at ? new Date(match.last_traded_at).toISOString() : null,
+        lastFetchAt: match.last_fetch_at ? new Date(match.last_fetch_at).toISOString() : null,
         volumeUsd: num(match.converted_volume?.usd), priceUsd: num(match.converted_last?.usd),
       } : { exchangeId: v.exchangeId, found: false, spreadPct: null, depthUpUsd: null, depthDownUsd: null, isStale: false, isAnomaly: false, lastTradedAt: null, volumeUsd: null, priceUsd: null });
     }

@@ -62,14 +62,16 @@ function cexPoints(c: Contract, s: Sample, k: CexVenueKpi, crash: boolean): Poin
       status: "nodata" as HourStatus, reason: "No ticker returned for this venue", outage: false,
     }));
   }
-  const ageMin = r.lastTradedAt ? (Date.parse(s.t) - Date.parse(r.lastTradedAt)) / 60000 : Infinity;
-  const outage = r.isStale || ageMin > c.rules.staleMinutes;
+  // A thin book can go an hour without a trade while the exchange runs fine, so trade age isn't an outage.
+  // The signs are CoinGecko's own: the ticker marked stale, or not fetched from the exchange for too long.
+  const fetchAgeMin = r.lastFetchAt ? (Date.parse(s.t) - Date.parse(r.lastFetchAt)) / 60000 : 0;
+  const outage = r.isStale || fetchAgeMin > c.rules.staleMinutes;
   const depth = r.depthUpUsd !== null && r.depthDownUsd !== null ? Math.min(r.depthUpUsd, r.depthDownUsd) : null;
   const spreadOk = r.spreadPct !== null && r.spreadPct <= k.maxSpreadPct && !r.isAnomaly;
   const depthOk = depth !== null && depth >= k.minDepthUsd;
   const judge = (ok: boolean): { status: HourStatus; reason?: string } => {
     if (ok) return { status: "met" };
-    if (outage) return { status: "excused", reason: "Exchange looked down: stale ticker or no recent trade" };
+    if (outage) return { status: "excused", reason: "Exchange looked down: CoinGecko marked the ticker stale" };
     if (crash) return { status: "excused", reason: "Market-wide drop in this hour" };
     return { status: "missed" };
   };
@@ -92,6 +94,12 @@ function poolPoint(c: Contract, s: Sample, k: PoolKpi, crash: boolean): Point {
 }
 
 const key = (component: Component, venue: string) => `${component}|${venue}`;
+
+/**
+ * Below this share of the day's contract hours with readings, Earnest doesn't trust its own record enough
+ * to pay on it: the day waits for the founder. Gaps above it count in the maker's favour.
+ */
+export const MIN_COVERAGE = 0.5;
 
 export function judgeDay(input: JudgeInput): DayJudgment {
   const { contract: c, day } = input;
@@ -142,6 +150,8 @@ export function judgeDay(input: JudgeInput): DayJudgment {
   const sampledHours = new Set(samples.map((s) => hourOf(s.t)));
   const nowIso = input.now ?? new Date().toISOString();
   const isFuture = (h: number) => `${day}T${String(h).padStart(2, "0")}:00:00Z` > nowIso;
+  // Hours that ended before the contract was signed aren't part of it: not judged, not counted either way.
+  const beforeOpen = (h: number) => `${day}T${String(h).padStart(2, "0")}:59:59.999Z` < c.createdAt;
   const cells: HourCell[] = [];
   const venuesByComponent: [Component, string][] = [
     ...c.venues.cex.flatMap((k) => [["spread", k.exchangeId], ["depth", k.exchangeId]] as [Component, string][]),
@@ -160,6 +170,10 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       const value = median(values);
       if (isFuture(hour)) {
         cells.push({ hour, component, venue, status: "nodata", samples: 0, metSamples: 0, value: null, threshold, reason: "Hour not reached yet" });
+        continue;
+      }
+      if (beforeOpen(hour) && !hp.length) {
+        cells.push({ hour, component, venue, status: "nodata", samples: 0, metSamples: 0, value: null, threshold, reason: "Before the contract opened" });
         continue;
       }
       if (!sampledHours.has(hour)) {
@@ -198,7 +212,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
     if (hrs.length) findings.push({
       kind: "exchange_outage", severity: "info", venue: k.exchangeId, hours: hrs,
       title: `${k.exchangeName} looked down in ${hrs.length} hour${hrs.length > 1 ? "s" : ""}`,
-      detail: `CoinGecko marked the ticker stale, or the last trade was older than ${c.rules.staleMinutes} minutes. The maker can't be blamed for an exchange outage.`,
+      detail: `CoinGecko marked the ticker stale, or hadn't fetched it from the exchange for over ${c.rules.staleMinutes} minutes. The maker can't be blamed for an exchange outage.`,
     });
     const anomalies = points.filter((p) => p.venue === k.exchangeId && p.anomaly && p.component === "spread").length;
     if (anomalies) findings.push({
@@ -207,14 +221,20 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       detail: "CoinGecko flagged the ticker as anomalous, so a tight spread in those samples does not count toward the KPI.",
     });
   }
-  const offline = Array.from({ length: 24 }, (_, h) => h).filter((h) => !sampledHours.has(h));
   const now = nowIso;
   const dayOver = now >= `${day}T23:59:59Z` || now.slice(0, 10) > day;
-  const pastHours = dayOver ? offline : offline.filter((h) => `${day}T${String(h).padStart(2, "0")}:59:59Z` < now);
-  if (pastHours.length && samples.length) findings.push({
-    kind: "agent_offline", severity: "info", hours: pastHours,
-    title: `Earnest recorded nothing in ${pastHours.length} hour${pastHours.length > 1 ? "s" : ""}`,
-    detail: "These hours count in the maker's favour. A gap in Earnest's own recording is never held against them.",
+  // Coverage: of the contract's hours that have ended, how many Earnest has readings for.
+  const ended = Array.from({ length: 24 }, (_, h) => h)
+    .filter((h) => (dayOver || `${day}T${String(h).padStart(2, "0")}:59:59Z` < now) && !(beforeOpen(h) && !sampledHours.has(h)));
+  const offline = ended.filter((h) => !sampledHours.has(h));
+  const coverage = { hours: ended.length, recorded: ended.length - offline.length };
+  const thin = dayOver && coverage.hours > 0 && coverage.recorded / coverage.hours < MIN_COVERAGE;
+  if (offline.length) findings.push({
+    kind: "agent_offline", severity: thin ? "warn" : "info", hours: offline,
+    title: `Earnest recorded nothing in ${offline.length} of the day's ${coverage.hours} contract hour${coverage.hours > 1 ? "s" : ""}`,
+    detail: thin
+      ? `Readings cover less than ${Math.round(MIN_COVERAGE * 100)}% of the day, too little to judge it on its own. Unrecorded hours still aren't held against the maker, but the day waits for the founder before anything is paid.`
+      : "These hours count in the maker's favour. A gap in Earnest's own recording is never held against them.",
   });
 
   // 4. Breaches: two or more consecutive missed hours on one KPI and venue.
@@ -317,7 +337,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
   const weights = c.weights;
   const components: ComponentScore[] = [];
   for (const component of ["spread", "depth", "pool"] as Component[]) {
-    const cs = cells.filter((x) => x.component === component && !isFuture(x.hour));
+    const cs = cells.filter((x) => x.component === component && !isFuture(x.hour) && !(beforeOpen(x.hour) && !x.samples));
     if (!cs.length) continue;
     const met = cs.filter((x) => x.status === "met").length;
     const missed = cs.filter((x) => x.status === "missed").length;
@@ -332,7 +352,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
 
   const proposedPay = round2(fee * score);
   const heldShare = fee ? (fee - proposedPay) / fee : 0;
-  const needsFounder = loanBreach || heldShare > c.rules.founderApprovalHoldPct / 100;
+  const needsFounder = loanBreach || thin || heldShare > c.rules.founderApprovalHoldPct / 100;
   const founder = input.founder && input.founder.day === day ? input.founder : undefined;
   let payUsd = proposedPay;
   if (founder) {
@@ -353,7 +373,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
   return {
     contractId: c.id, day, dailyFeeUsd: fee, cells, components, findings, breaches, explanations,
     founder, score, payUsd, heldUsd: round2(fee - payUsd), status, needsFounder, graceHoursUsed: graceUsed,
-    sampleCount: samples.length,
+    sampleCount: samples.length, coverage,
     source: sources.size > 1 ? "mixed" : sources.has("preview") ? "preview" : "live",
   };
 }
