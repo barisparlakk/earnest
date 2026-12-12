@@ -1,6 +1,6 @@
 import type { FounderChoice, FounderDecision } from "@earnest/core";
 import { getView, usd } from "@/lib/data";
-import { bad, newId, storeFor } from "@/lib/write";
+import { LIVE_LOCKED, bad, newId, storeFor } from "@/lib/write";
 
 const CHOICES: FounderChoice[] = ["approve_hold", "release_full", "release_pct"];
 
@@ -9,7 +9,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const b = await req.json().catch(() => null);
   if (!b || typeof b.day !== "string" || !CHOICES.includes(b.choice)) return bad("day and a valid choice are required");
-  const { v, store } = await storeFor(id);
+  const { v, store, writable } = await storeFor(id);
+  if (!writable) return bad(LIVE_LOCKED, 403);
   const before = v.days.find((d) => d.judgment.day === b.day);
   if (!before) return bad("No such day on this contract", 404);
   const d: FounderDecision = {

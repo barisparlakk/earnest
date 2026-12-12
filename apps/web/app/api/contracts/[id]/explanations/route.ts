@@ -1,6 +1,6 @@
 import type { ExplanationCategory, MakerExplanation } from "@earnest/core";
 import { getView, usd } from "@/lib/data";
-import { bad, clampHour, newId, storeFor } from "@/lib/write";
+import { LIVE_LOCKED, bad, clampHour, newId, storeFor } from "@/lib/write";
 
 const CATEGORIES: ExplanationCategory[] = ["exchange_outage", "market_move", "maintenance", "mistake", "other"];
 
@@ -10,7 +10,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const b = await req.json().catch(() => null);
   if (!b || typeof b.day !== "string" || typeof b.statement !== "string") return bad("day and statement are required");
   const category = CATEGORIES.includes(b.category) ? (b.category as ExplanationCategory) : "other";
-  const { v, store } = await storeFor(id);
+  const { v, store, writable } = await storeFor(id);
+  if (!writable) return bad(LIVE_LOCKED, 403);
   const before = v.days.find((d) => d.judgment.day === b.day);
   if (!before) return bad("No such day on this contract", 404);
   const breach = before.judgment.breaches.find((x) => x.id === b.breachId) ?? before.judgment.breaches[0];

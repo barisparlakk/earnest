@@ -1,12 +1,13 @@
 import type { CallRecord } from "@earnest/core";
-import { bad, storeFor } from "@/lib/write";
+import { LIVE_LOCKED, bad, storeFor } from "@/lib/write";
 
 /** Saves a finished call's transcript next to the day it was about. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const b = await req.json().catch(() => null);
   if (!b || typeof b.id !== "string" || typeof b.day !== "string" || !Array.isArray(b.transcript)) return bad("id, day and transcript are required");
-  const { v, store } = await storeFor(id);
+  const { v, store, writable } = await storeFor(id);
+  if (!writable) return bad(LIVE_LOCKED, 403);
   const call: CallRecord = {
     id: b.id, kind: b.kind === "founder" ? "founder" : "maker", contractId: v.contract.id, day: b.day,
     breachId: typeof b.breachId === "string" ? b.breachId : undefined,

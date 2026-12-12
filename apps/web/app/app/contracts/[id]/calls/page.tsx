@@ -1,9 +1,11 @@
-import { hh } from "@earnest/core";
+import Link from "next/link";
+import { hh, sampleContract } from "@earnest/core";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { CallConsole, type CallSetup } from "@/components/app/CallConsole";
 import { Transcript } from "@/components/app/Transcript";
-import { fmtDay, getView, usd, type View } from "@/lib/data";
+import { fmtDay, getView, pct, usd, type View } from "@/lib/data";
+import { canWrite } from "@/lib/write";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,9 @@ function setups(v: View): CallSetup[] {
         token: c.token.symbol, maker_name: c.maker.name, team_name: c.team.name, day_label: fmtDay(j.day, { day: "numeric", month: "long" }),
         breach_summary: summary, venue: b.venue, from_hour: b.fromHour, to_hour: b.toHour, pay_usd: usd(j.payUsd), fee_usd: usd(j.dailyFeeUsd),
         grace_left: c.rules.graceHoursPerMonth - j.graceHoursUsed,
+        held_usd: usd(j.heldUsd), score_pct: pct(j.score),
+        day_issues: j.findings.filter((f) => f.kind === "breach" || f.kind === "snapshot_gaming" || f.kind === "loan_sale")
+          .map((f) => `${f.title} (${f.detail})`).join("; ") || "nothing beyond the window above",
       },
     });
   }
@@ -52,6 +57,8 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
   const v = await getView(id);
   const c = v.contract;
   const s = setups(v);
+  const writable = canWrite(v);
+  const sampleCalls = `/app/contracts/${sampleContract().id}/calls`;
   return (
     <>
       <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="calls" />
@@ -59,7 +66,13 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
         <ContractTitle c={c} />
         <section style={{ display: "flex", flexDirection: "column", gap: 24 }}>
           {s.length === 0 && <p className="small">Nothing to call about. Earnest calls the maker after a breach of two hours or more, and the founder before holding back more than {c.rules.founderApprovalHoldPct}% of a day.</p>}
-          {s.map((x) => <CallConsole key={x.kind + x.day} setup={x} />)}
+          {writable && s.map((x) => <CallConsole key={x.kind + x.day} setup={x} />)}
+          {!writable && (
+            <p className="small" style={{ maxWidth: 640 }}>
+              {s.length > 0 ? "Calls on a live contract are taken where its agent runs, since their outcome changes what the maker is paid. " : ""}
+              Both calls, to the maker about a breach and to the founder about a hold, can be tried on the <Link className="link" href={sampleCalls}>sample contract</Link>.
+            </p>
+          )}
         </section>
         <section style={{ marginTop: 64 }}>
           <h2 className="h3" style={{ fontSize: 24, fontWeight: 440, marginBottom: 18 }}>Every call so far</h2>
