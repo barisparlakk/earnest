@@ -90,7 +90,7 @@ export default async function Makers() {
               </p>
               <dl className="kv" style={{ marginTop: 6 }}>
                 <dt>Exchange outage</dt><dd>Accepted if the data shows the venue degraded then</dd>
-                <dt>Market move</dt><dd>Accepted if SOL or BTC fell hard in that window</dd>
+                <dt>Market move</dt><dd>Accepted if SOL, BTC or the token itself fell hard in that window</dd>
                 <dt>Maintenance</dt><dd>Accepted while grace hours remain this month</dd>
                 <dt>Anything else</dt><dd>Written down for the founder, who can still release the money</dd>
               </dl>

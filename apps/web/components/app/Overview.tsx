@@ -21,7 +21,7 @@ export function Overview({ v }: { v: View }) {
   const waiting = v.days.filter((d) => d.judgment.status === "awaiting_founder");
   const base = `/app/contracts/${c.id}`;
   const recent = [...v.days].reverse().flatMap((d) =>
-    d.judgment.findings.filter((f) => f.kind !== "founder_decision" && (f.severity !== "info" || f.kind === "market_crash" || f.kind === "exchange_outage")).map((f) => ({ f, day: d.judgment.day })),
+    d.judgment.findings.filter((f) => f.kind !== "founder_decision" && (f.severity !== "info" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "token_move")).map((f) => ({ f, day: d.judgment.day })),
   ).slice(0, 6);
   const paidWord = v.source === "preview" ? "Paid in the preview" : "Paid to the maker";
   return (

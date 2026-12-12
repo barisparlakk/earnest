@@ -39,7 +39,7 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 2. **It reads the market at random moments.** Every 2 to 9 minutes, never on a schedule:
    - spread and the cost to move the price 2% each way, per exchange, from CoinGecko tickers with depth
    - the maker's own liquidity in the team's pool, rebuilt from every add and remove their wallets made (CoinGecko onchain liquidity events, PumpSwap and Meteora DAMM v2)
-   - the maker's sales of the token, against the loan allowance (CoinGecko wallet trades), for contracts that lend tokens; neither live stand-in does
+   - the maker wallets' trades in the token (CoinGecko wallet trades): shown on the statement, and checked against the loan allowance for contracts that lend tokens (neither live stand-in does)
    - SOL and BTC one-hour moves, to tell a market crash from a maker failure (the token's own move is recorded alongside, not judged)
 3. **It judges each hour.** An hour is met when at least half of its readings met the term. Market-wide drops and exchange outages (a ticker CoinGecko marks stale) are excused, with the reason recorded. Gaps in Earnest's own recording count for the maker, but a day with readings in under half of its contract hours waits for the founder instead of paying on so little. Hours before the contract opened don't count either way. Liquidity that only shows up near the top of the hour stops counting.
 4. **It asks before it holds money back.** Two missed hours in a row is a breach, and the day's Calls page offers a voice call with the maker. The ElevenLabs agent says it's an AI, gives the numbers and asks what happened. The answer is checked against the data and can change that day's pay. Holding back more than the share the founder agreed to takes the founder's yes, on a second call or with `pnpm earnest founder`.
@@ -68,15 +68,15 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 
 ## How CoinGecko API is used
 
-CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and stores a sha256 of the raw responses behind each reading as that reading's `rawDigest`. The responses themselves aren't kept, only the values parsed from them, so the digest pins what was read without making the full answers public.
+CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and keeps the part of each CoinGecko answer a reading used: the contract's exchange tickers, the pool's attributes, the market rows and the price points. Its sha256 is the reading's `rawDigest`, which goes into the day's evidence hash, and a live day's statement (from 13 December on) offers those answers as a JSON download, so anyone can hash them and match each reading.
 
 | What Earnest needs | Endpoint | Where |
 |---|---|---|
 | The maker's own liquidity in the team's pool: every add and remove, with the wallet that sent it, summed into a position | `/onchain/networks/solana/pools/{pool}/liquidity_events` | Every reading, `syncEvents` in `recorder.ts` |
 | The pool's reserves and prices, to value that position | `/onchain/networks/solana/pools/{pool}` | Every reading |
 | Spread and the cost to move the price 2% each way, per exchange | `/coins/{id}/tickers` with `depth=true` | Every reading, for exchange terms |
-| SOL and BTC one-hour moves, to tell a market-wide crash from a maker failure (the token's own move is recorded, not judged), measured from five-minute prices over the last hour (the markets list's own 1h figure refreshes only about hourly, so it is the fallback) | `/coins/{id}/market_chart/range`, `/coins/markets` | Every reading |
-| The maker's sales of the token, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes, for contracts that lend tokens |
+| SOL and BTC one-hour moves, to tell a market-wide crash from a maker failure (the token's own fall is shown on the statement and can back a maker's market-move explanation), measured from five-minute prices over the last hour (the markets list's own 1h figure refreshes only about hourly, so it is the fallback) | `/coins/{id}/market_chart/range`, `/coins/markets` | Every reading |
+| The maker's trades in the token: checked against the loan allowance when tokens are lent, and shown on the statement either way | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes, for contracts with maker wallets |
 | A live stand-in contract before a client's pool arrives: Solana pools with real depth, then the most active large liquidity provider | `/onchain/pools/megafilter`, `/onchain/networks/solana/dexes`, `/onchain/networks/solana/tokens/{mint}/pools`, `/coins/solana/contract/{mint}` | `pnpm earnest standin` |
 | A stand-in on order books: the token's Solana mint, then two exchanges' books quoted in USD or a USD stablecoin (named, or the two CoinGecko rates green with the most depth), read five times to set the terms | `/coins/{id}`, `/coins/{id}/tickers` with `depth=true` | `pnpm earnest standin --books <id>` |
 
@@ -203,7 +203,7 @@ Before each payment the agent reads the vault's history on chain and looks for t
 - Everything that writes runs on Solana devnet with devnet USDC. Reads come from mainnet. No real money moves.
 - Exchange depth is the whole order book, not only the maker's orders. No public source splits it by firm, so exchange terms measure the outcome the team pays for.
 - Pool attribution needs pools where the sender of each liquidity event is known: PumpSwap and Meteora DAMM v2 today.
-- Exchange outages and market crashes are excused; a crash in the token alone is not, so a pool term in USD can be missed when the token's price falls even if the maker's position is unchanged.
+- Exchange outages and market-wide crashes are excused on their own. A crash in the token alone is not: it is shown on the statement, and the maker can raise it on the call as a market move, which holds if the token fell at least half the crash limit in that window. Until then, a pool term in USD can be missed when the token's price falls even if the maker's position is unchanged.
 - The maker calls are started from the browser; Earnest doesn't place phone calls on its own yet.
 - A maker's pool position is valued as full-range liquidity. Concentrated positions would need the position's price range, which the events don't carry.
 - A pool whose CoinGecko event history starts after the pool was created can't be attributed: adds made before that history began are missing.

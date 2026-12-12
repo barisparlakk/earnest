@@ -6,9 +6,12 @@ import { Statement } from "@/components/Statement";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { Transcript } from "@/components/app/Transcript";
 import { FounderSign } from "@/components/app/FounderSign";
+import { RawDownload } from "@/components/app/RawDownload";
 import { fmtDay, viewOr404 } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
+
+const RAW_SINCE = "2026-12-13";
 
 export default async function DayPage({ params }: { params: Promise<{ id: string; day: string }> }) {
   const { id, day } = await params;
@@ -34,6 +37,8 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
           </nav>
         </ContractTitle>
         <Statement c={v.contract} d={d} />
+        {/* CoinGecko's answers are kept with each reading from 13 December on; earlier readings carry only their hash. */}
+        {v.source !== "preview" && day >= RAW_SINCE && <div style={{ marginTop: 20 }}><RawDownload contractId={v.contract.id} day={day} /></div>}
         {canSign && (
           <FounderSign
             contractId={v.contract.id} day={day} dayLabel={fmtDay(day, { day: "numeric", month: "long" })}

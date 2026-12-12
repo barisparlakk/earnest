@@ -16,7 +16,7 @@ const STATUS_WORD = {
 export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayView; sampleLabel?: boolean }) {
   const j = d.judgment;
   const rows = ledgerRows(c, j);
-  const shownFindings = j.findings.filter((f) => f.severity !== "info" || f.kind === "founder_decision" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "agent_offline");
+  const shownFindings = j.findings.filter((f) => f.severity !== "info" || f.kind === "founder_decision" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "agent_offline" || f.kind === "token_move" || f.kind === "maker_trades");
   const sent = !!d.signature;
   const memoLabel = sent ? "Memo written with the payment"
     : d.settlement?.status === "dry_run" ? "Memo for this day (sample contract, never sent)"

@@ -14,6 +14,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id, day } = await params;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) return bad("The day should look like 2026-12-09");
 
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return bad(NO_CONTRACT, 404);
   let body: unknown;
   if (id === sampleContract().id) {
     body = { note: "The sample contract is generated data; it has no CoinGecko responses.", records: [] };
@@ -24,6 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     body = {
       contractId: id, day, source: "CoinGecko API", readings: rows.slice(0, MAX_ROWS).length,
       ...(rows.length > MAX_ROWS ? { truncated: `Showing the first ${MAX_ROWS} of ${rows.length} readings.` } : {}),
+      ...(rows.length === 0 ? { note: "No raw responses are kept for this day. They are kept with each reading from 13 December 2026 on; earlier readings carry only their rawDigest." } : {}),
       records: rows.slice(0, MAX_ROWS),
     };
   }
