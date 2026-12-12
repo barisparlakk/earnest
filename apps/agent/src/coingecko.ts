@@ -1,6 +1,6 @@
 /**
- * The CoinGecko reads Earnest makes. Every response is kept raw so a sample can carry a
- * digest of exactly what the API said.
+ * The CoinGecko reads Earnest makes. Every response is kept in `calls` until the recorder trims it to what the
+ * reading used, stores that, and hashes it into the sample's rawDigest.
  */
 export interface RawCall { path: string; params: Record<string, string>; at: string; body: unknown }
 

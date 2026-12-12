@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalJson, sampleContract, sha256Hex } from "@earnest/core";
+import { FileStore } from "@earnest/core/store";
 import { CoinGecko } from "../src/coingecko";
 import { takeReading } from "../src/recorder";
 
@@ -48,5 +52,18 @@ describe("takeReading", () => {
     expect(by("/market_chart/range")[0].body).toEqual({ prices: [[1, 1], [2, 2]] });
     expect(raw.calls.every((k) => !k.path.includes("?"))).toBe(true);
     expect(cg.calls).toHaveLength(0);
+  });
+
+  it("lets a checker verify a stored record against the reading's digest", async () => {
+    vi.stubGlobal("fetch", async (u: string) => new Response(JSON.stringify(answer(new URL(u))), { status: 200 }));
+    const { sample, raw } = await takeReading(new CoinGecko("test-key", "demo"), contract, []);
+    const dir = mkdtempSync(join(tmpdir(), "earnest-raw-"));
+    try {
+      const store = new FileStore(dir);
+      await store.append(contract.id, "raw", raw);
+      const [back] = await store.readDay<typeof raw>(contract.id, "raw", sample.t.slice(0, 10));
+      expect(back.id).toBe(sample.id);
+      expect(await sha256Hex(canonicalJson(back.calls))).toBe(sample.rawDigest);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

@@ -16,7 +16,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   let body: unknown;
   if (id === sampleContract().id) {
-    body = { note: "The sample contract is generated data; it has no CoinGecko responses." };
+    body = { note: "The sample contract is generated data; it has no CoinGecko responses.", records: [] };
   } else {
     const store = openStore(DATA_DIR);
     if (!(await store.getContract(id))) return bad(NO_CONTRACT, 404);
@@ -27,7 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       records: rows.slice(0, MAX_ROWS),
     };
   }
-  return new Response(JSON.stringify(body, null, 2) + "\n", {
+  return new Response(JSON.stringify(body) + "\n", {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="earnest-${id.replace(/[^\w.-]/g, "_")}-${day}-coingecko.json"`,
