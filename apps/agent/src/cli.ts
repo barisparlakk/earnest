@@ -6,6 +6,7 @@ import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
 import { balances, initVault, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
 import { setupVoice } from "./voice";
+import { createStandin } from "./standin";
 import { DATA_DIR, log } from "./paths";
 
 const store = new Store(DATA_DIR);
@@ -151,6 +152,19 @@ async function main() {
       return;
     }
 
+    case "standin": {
+      const c = await createStandin(store, sub);
+      console.log(`\nSaved ${c.id}: ${c.label}`);
+      console.log(`  pool       ${c.venues.pools[0].address}`);
+      console.log(`  maker      ${c.maker.wallets[0]} (the pool's largest net provider, a real wallet)`);
+      console.log(`  pool term  at least $${c.venues.pools[0].minMakerLiquidityUsd.toLocaleString("en-US")} of that wallet's liquidity`);
+      for (const v of c.venues.cex) console.log(`  ${v.exchangeName.padEnd(10)} spread under ${v.maxSpreadPct}%, ±2% depth at least $${v.minDepthUsd.toLocaleString("en-US")}`);
+      if (!c.venues.cex.length) console.log("  no exchange listing with depth, so pool terms only");
+      console.log(`  vault      ${c.escrow.vault} (devnet)`);
+      console.log(`\nNext: fund the vault, then pnpm earnest escrow open ${c.id} and pnpm agent`);
+      return;
+    }
+
     case "voice": return setupVoice();
 
     default:
@@ -158,6 +172,7 @@ async function main() {
   pnpm agent                          record and settle, forever
   pnpm earnest check [id]             one reading, printed, not saved
   pnpm earnest discover <mint>        pools for a token and their largest liquidity providers
+  pnpm earnest standin [mint]         set up a stand-in contract on a real pool, until a client's arrives
   pnpm earnest contract add <file>    add a contract saved from the web app
   pnpm earnest contract list
   pnpm earnest escrow init            make the devnet vault key

@@ -29,6 +29,8 @@ export interface Contract {
   label: string;
   /** True for the illustration contract. Shown everywhere as "Sample contract". */
   sample: boolean;
+  /** A real token and pool, with its largest liquidity provider playing the maker, until a client's own arrive. */
+  standin?: boolean;
   createdAt: Iso;
   token: { symbol: string; name: string; mint: string; coingeckoId?: string; decimals?: number; imageUrl?: string };
   team: { name: string; founderName: string; refundWallet?: string };

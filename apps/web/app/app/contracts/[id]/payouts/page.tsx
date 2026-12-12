@@ -13,7 +13,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
   const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
   return (
     <>
-      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="payouts" />
+      <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="payouts" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={c} />
         <dl className="kv" style={{ marginBottom: 36 }}>

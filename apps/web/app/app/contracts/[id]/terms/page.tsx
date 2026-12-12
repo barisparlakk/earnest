@@ -12,7 +12,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
   const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
   return (
     <>
-      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="terms" />
+      <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="terms" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={c} />
         <div className="two" style={{ alignItems: "start" }}>

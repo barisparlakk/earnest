@@ -1,0 +1,179 @@
+import { Keypair } from "@solana/web3.js";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { addDays, dayOf, DEVNET_USDC, topProviders, type CexVenueKpi, type Contract, type LiquidityEvent } from "@earnest/core";
+import type { Store } from "@earnest/core/store";
+import { CoinGecko, num, type Ticker } from "./coingecko";
+import { initVault } from "./escrow";
+import { KEYS_DIR, log } from "./paths";
+import { takeSample } from "./recorder";
+
+/**
+ * A real token, a real pool and a real liquidity provider, standing in for a client until the team's
+ * own pool and wallets arrive. The pool's largest net provider plays the maker. Terms are set a little
+ * below what the market shows right now, so the contract is demanding but meetable. Clearly labelled.
+ */
+type Rel = Record<string, { data?: { id: string } | null }>;
+type PoolRow = {
+  id: string;
+  attributes: { address: string; name?: string; reserve_in_usd?: string | null; volume_usd?: Record<string, string | null> };
+  relationships?: Rel;
+};
+const WANT_DEX = /pump.?swap|damm/i;
+const SKIP_BASE = new Set([
+  "So11111111111111111111111111111111111111112",
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+]);
+const tokenAddr = (id?: string) => (id ? id.replace(/^solana_/, "") : undefined);
+
+async function dexIds(cg: CoinGecko): Promise<string[]> {
+  const out: string[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await cg.get<{ data: { id: string; attributes: { name: string } }[] }>("/onchain/networks/solana/dexes", { page });
+    for (const d of r.data ?? []) if (WANT_DEX.test(d.id) || WANT_DEX.test(d.attributes.name)) out.push(d.id);
+    if (!r.data?.length) break;
+  }
+  return out;
+}
+
+async function poolEvents(cg: CoinGecko, pool: string, pages: number): Promise<LiquidityEvent[]> {
+  const out: LiquidityEvent[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < pages; i++) {
+    const r = await cg.liquidityEvents("solana", pool, cursor);
+    for (const d of r.data ?? []) {
+      const a = d.attributes;
+      out.push({
+        id: d.id || `${a.tx_hash}:${a.kind}`, pool, t: new Date(a.block_timestamp).toISOString(), kind: a.kind, wallet: a.tx_from_address, txHash: a.tx_hash,
+        baseAmount: num(a.base_token_amount) ?? 0, quoteAmount: num(a.quote_token_amount) ?? 0,
+        basePriceUsd: num(a.base_token_price_in_usd) ?? 0, quotePriceUsd: num(a.quote_token_price_in_usd) ?? 0, volumeUsd: num(a.volume_in_usd) ?? 0,
+      });
+    }
+    cursor = r.meta?.next_cursor ?? undefined;
+    if (!cursor) break;
+  }
+  return out;
+}
+
+/** Rounds down to two significant figures, so terms read like terms people write. */
+function roundDown(x: number): number {
+  const p = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, x))) - 1);
+  return Math.max(p, Math.floor(x / p) * p);
+}
+
+export async function createStandin(store: Store, mintArg?: string): Promise<Contract> {
+  const cg = new CoinGecko();
+  const { kp: vaultKp } = initVault();
+
+  // 1. Candidate pools: the given token's, or the busiest PumpSwap and Meteora DAMM v2 pools today.
+  let candidates: PoolRow[] = [];
+  if (mintArg) {
+    const r = await cg.get<{ data: PoolRow[] }>(`/onchain/networks/solana/tokens/${mintArg}/pools`, { include: "dex,base_token" });
+    candidates = r.data.filter((p) => WANT_DEX.test(p.relationships?.dex?.data?.id ?? ""));
+    if (!candidates.length) throw new Error("That token has no PumpSwap or Meteora DAMM v2 pool, where liquidity can be traced to wallets.");
+  } else {
+    const ids = await dexIds(cg);
+    if (!ids.length) throw new Error("Couldn't find PumpSwap or Meteora DAMM v2 in CoinGecko's Solana DEX list.");
+    log(`Looking at the busiest pools on ${ids.join(", ")}`);
+    for (const id of ids) {
+      const r = await cg.get<{ data: PoolRow[] }>(`/onchain/networks/solana/dexes/${id}/pools`, { sort: "h24_volume_usd_desc", include: "base_token" });
+      for (const p of r.data ?? []) candidates.push({ ...p, relationships: { ...(p.relationships ?? {}), dex: { data: { id } } } });
+    }
+    candidates = candidates
+      .filter((p) => !SKIP_BASE.has(tokenAddr(p.relationships?.base_token?.data?.id) ?? ""))
+      .filter((p) => (num(p.attributes.reserve_in_usd) ?? 0) >= 100_000)
+      .sort((a, b) => (num(b.attributes.volume_usd?.h24) ?? 0) - (num(a.attributes.volume_usd?.h24) ?? 0))
+      .slice(0, 8);
+  }
+
+  // 2. The first pool with a liquidity provider big enough to play the maker.
+  let chosen: { pool: PoolRow; wallet: string } | undefined;
+  for (const p of candidates) {
+    const ev = await poolEvents(cg, p.attributes.address, 20).catch(() => [] as LiquidityEvent[]);
+    const top = topProviders(ev, p.attributes.address, 3)[0];
+    const net = top ? top.addedUsd - top.removedUsd : 0;
+    log(`${p.attributes.name ?? p.attributes.address}: ${ev.length} events, largest provider net $${Math.round(net).toLocaleString("en-US")}`);
+    if (top && net >= 5_000) { chosen = { pool: p, wallet: top.wallet }; break; }
+  }
+  if (!chosen) throw new Error("None of these pools has a provider with at least $5,000 net added in recent events. Try another token: pnpm earnest standin <mint>");
+
+  const pool = chosen.pool;
+  const mint = tokenAddr(pool.relationships?.base_token?.data?.id) ?? mintArg ?? "";
+  const dex = pool.relationships?.dex?.data?.id ?? "pumpswap";
+  const dexName = /pump/i.test(dex) ? "PumpSwap" : "Meteora DAMM v2";
+
+  // 3. The token on CoinGecko, and the two USD-quoted exchanges with the most volume and a depth reading.
+  let coingeckoId: string | undefined;
+  let symbol = (pool.attributes.name ?? "TOKEN").split("/")[0].trim();
+  let name = symbol;
+  const cex: CexVenueKpi[] = [];
+  try {
+    const coin = await cg.get<{ id: string; symbol: string; name: string }>(`/coins/solana/contract/${mint}`);
+    coingeckoId = coin.id;
+    symbol = coin.symbol.toUpperCase();
+    name = coin.name;
+    const { tickers } = await cg.get<{ tickers: Ticker[] }>(`/coins/${coingeckoId}/tickers`, { depth: true, order: "volume_desc" });
+    const seen = new Set<string>();
+    for (const t of tickers) {
+      const id = t.market?.identifier;
+      const up = num(t.cost_to_move_up_usd);
+      const down = num(t.cost_to_move_down_usd);
+      const spread = num(t.bid_ask_spread_percentage);
+      if (!id || seen.has(id) || t.is_stale || t.is_anomaly || up === null || down === null || spread === null) continue;
+      if (!/USD/i.test(t.target)) continue;
+      seen.add(id);
+      cex.push({
+        exchangeId: id, exchangeName: t.market.name, target: t.target,
+        maxSpreadPct: Math.max(0.5, Math.ceil(spread * 15) / 10),
+        minDepthUsd: roundDown(Math.min(up, down) * 0.7),
+      });
+      if (cex.length === 2) break;
+    }
+  } catch (e) {
+    log(`No CoinGecko coin page for this token, so it gets pool terms only (${(e as Error).message.slice(0, 80)})`);
+  }
+
+  // 4. A devnet wallet that receives the stand-in maker's pay. Never the real provider's address.
+  const payFile = join(KEYS_DIR, "standin-maker.json");
+  let payKp: Keypair;
+  if (existsSync(payFile)) payKp = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(payFile, "utf8")) as number[]));
+  else {
+    payKp = Keypair.generate();
+    writeFileSync(payFile, JSON.stringify([...payKp.secretKey]), { mode: 0o600 });
+  }
+
+  const taken = new Set(store.listContracts().map((c) => c.id));
+  let n = 2;
+  while (taken.has(`EAR-${String(n).padStart(4, "0")}`)) n++;
+  const today = dayOf(new Date().toISOString());
+  const draft: Contract = {
+    id: `EAR-${String(n).padStart(4, "0")}`,
+    label: `Stand-in: ${symbol} on ${dexName}`,
+    sample: false,
+    standin: true,
+    createdAt: new Date().toISOString(),
+    token: { symbol, name, mint, coingeckoId },
+    team: { name: `${name} (stand-in, not a client)`, founderName: "Founder" },
+    maker: {
+      name: "Largest LP (stand-in)",
+      deskContact: "Played by you on the demo call",
+      wallets: [chosen.wallet],
+      payoutWallet: payKp.publicKey.toBase58(),
+    },
+    term: { start: today, end: addDays(today, 30), monthlyFeeUsd: 15000 },
+    venues: { cex, pools: [{ address: pool.attributes.address, dex: dexName, name: `${dexName} ${pool.attributes.name ?? symbol}`, minMakerLiquidityUsd: 0 }] },
+    weights: { spread: 0.25, depth: 0.4, pool: 0.35 },
+    rules: { graceHoursPerMonth: 6, founderApprovalHoldPct: 10, marketCrashPct: 5, staleMinutes: 30, edgeMinutes: 5 },
+    escrow: { network: "devnet", usdcMint: DEVNET_USDC, vault: vaultKp.publicKey.toBase58(), scale: 0.001 },
+  };
+
+  // 5. Set the pool term from what the provider holds now, measured the way the recorder will measure it.
+  const ev = await poolEvents(cg, pool.attributes.address, 60);
+  const s = await takeSample(cg, draft, ev);
+  const held = s.pools[0]?.makerLiquidityUsd ?? 0;
+  draft.venues.pools[0].minMakerLiquidityUsd = roundDown(Math.max(1000, held * 0.8));
+
+  store.saveContract(draft);
+  return draft;
+}

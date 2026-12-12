@@ -54,7 +54,7 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
   const s = setups(v);
   return (
     <>
-      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="calls" />
+      <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="calls" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={c} />
         <section style={{ display: "flex", flexDirection: "column", gap: 24 }}>

@@ -18,7 +18,7 @@ export function Overview({ v }: { v: View }) {
   const paidWord = v.source === "preview" ? "Paid in the preview" : "Paid to the maker";
   return (
     <>
-      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="overview" />
+      <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="overview" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={c} />
 

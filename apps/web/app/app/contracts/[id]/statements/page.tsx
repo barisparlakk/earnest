@@ -14,7 +14,7 @@ export default async function Statements({ params }: { params: Promise<{ id: str
   const base = `/app/contracts/${v.contract.id}`;
   return (
     <>
-      <AppHeader contractId={v.contract.id} sample={v.source === "preview"} tab="statements" />
+      <AppHeader contractId={v.contract.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="statements" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={v.contract} />
         <table className="plain">

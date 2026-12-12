@@ -58,6 +58,8 @@ pnpm test                # judgment and ledger tests
 
 ### Going live
 
+No client yet? `pnpm earnest standin [mint]` sets up a stand-in contract on a real PumpSwap or Meteora DAMM v2 pool, with the pool's largest liquidity provider playing the maker and terms set a little below what the market shows now. It's labelled as a stand-in everywhere, and its devnet pay goes to a local key, never to the real wallet.
+
 ```bash
 pnpm earnest discover <token mint>      # the token's pools and their largest liquidity providers
 pnpm earnest escrow init                # devnet vault key in keys/vault.json (never committed)
