@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
+import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
-import { balances, initVault, pay, writeMemo } from "./escrow";
+import { balances, initVault, paidOnChain, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
 import { createBookStandin, createStandin } from "./standin";
@@ -144,19 +144,25 @@ async function main() {
         await store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else if (sub === "refund") {
-        // At the end of the term, whatever was held goes back to the team.
+        // At the end of the term, what this contract held back goes back to its team. The vault is shared by
+        // every contract, so only this contract's held share is sent, never the whole balance.
         const c = await pick(rest.find((x) => !x.startsWith("--")));
         const today = dayOf(new Date().toISOString());
-        if (today <= c.term.end) throw new Error(`The term runs until ${c.term.end}. Held money can only go back to the team after it ends.`);
+        if (today <= lastDay(c)) throw new Error(`The contract runs until ${lastDay(c)}. Held money can only go back to the team after it ends.`);
         if (!c.team.refundWallet) throw new Error("The contract has no team refund wallet.");
         const l = await buildLedger({ ...(await store.load(c.id))!, now: new Date().toISOString() });
         const waiting = l.days.filter((d) => d.judgment.status === "awaiting_founder" || d.judgment.status === "ready");
         if (waiting.length) throw new Error(`Settle these days first: ${waiting.map((d) => d.judgment.day).join(", ")}`);
         const b = await balances(c);
-        const units = BigInt(Math.round(b.usdc * 1e6));
-        console.log(`Vault holds ${b.usdc} USDC. Held over the term: ${l.totals.heldUsd} USD.`);
-        if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to send ${b.usdc} USDC to ${c.team.refundWallet}.`); return; }
-        const sig = await pay(c, units, `earnest:v1 ${c.id} refund held=${l.totals.heldUsd}usd`, c.team.refundWallet);
+        const units = usdToUnits(c, l.totals.heldUsd);
+        const memo = `earnest:v1 ${c.id} refund held=${l.totals.heldUsd}usd`;
+        console.log(`Held over the term: ${l.totals.heldUsd} USD, ${Number(units) / 1e6} USDC. The vault holds ${b.usdc} USDC for all its contracts.`);
+        if (units <= 0n) { console.log("Nothing was held back. Nothing to refund."); return; }
+        if (BigInt(Math.round(b.usdc * 1e6)) < units) throw new Error("The vault holds less than this contract's held share. Fund it before refunding.");
+        const done = await paidOnChain(c, memo, "release");
+        if (done) { console.log(`Already refunded: https://explorer.solana.com/tx/${done.signature}?cluster=devnet`); return; }
+        if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to send ${Number(units) / 1e6} USDC to ${c.team.refundWallet}.`); return; }
+        const sig = await pay(c, units, memo, c.team.refundWallet);
         console.log(`Refunded: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else throw new Error("Usage: pnpm earnest escrow init | status [id] | open [id] | refund [id] [--confirm]");
       return;
