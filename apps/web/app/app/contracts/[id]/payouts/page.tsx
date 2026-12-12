@@ -2,6 +2,9 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { TableScroll } from "@/components/TableScroll";
+import { FundEscrow } from "@/components/app/FundEscrow";
+import { VaultActivity } from "@/components/app/VaultActivity";
+import { dailyFeeUsd } from "@earnest/core";
 import { fmtDay, fmtTime, viewOr404, short, usd } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +14,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
   const v = await viewOr404(id);
   const c = v.contract;
   const rows = [...v.settlements].sort((a, b) => b.day.localeCompare(a.day));
+  const sample = v.source === "preview";
   const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
   return (
     <>
@@ -46,6 +50,18 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
             </table>
           </TableScroll>
         )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 56, marginTop: 64 }}>
+          {sample ? (
+            <p className="small" style={{ margin: 0, maxWidth: 640 }}>This is the sample contract: its payments are dry runs, and its vault isn't funded, so there is nothing to fund and nothing to read from Solana.</p>
+          ) : (
+            <>
+              {c.retired || c.escrow.network !== "devnet"
+                ? <p className="small" style={{ margin: 0, maxWidth: 640 }}>{c.retired ? "This contract was retired, so it no longer takes funding." : "Funding from this page is for devnet escrows only."}</p>
+                : <FundEscrow contractId={c.id} dailyUsdc={dailyFeeUsd(c) * c.escrow.scale} />}
+              <VaultActivity contractId={c.id} vault={c.escrow.vault} network={c.escrow.network} />
+            </>
+          )}
+        </div>
       </main>
     </>
   );
