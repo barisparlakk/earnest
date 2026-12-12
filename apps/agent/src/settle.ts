@@ -1,6 +1,6 @@
 import { buildLedger, usdToUnits, type Contract, type Settlement } from "@earnest/core";
 import type { StoreBackend } from "@earnest/core/store";
-import { balances, pay } from "./escrow";
+import { balances, paidOnChain, pay, vault } from "./escrow";
 import { log } from "./paths";
 
 /** Confirmed payments whose record failed to save, per contract. Held in memory until the store takes them. */
@@ -17,6 +17,11 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
   while (owed.length) {
     try { await store.append(c.id, "settlements", owed[0]); owed.shift(); }
     catch (e) { log(`${c.id}: still can't record ${owed.length} confirmed payment(s): ${(e as Error).message}. Not paying anything else.`); return []; }
+  }
+  // A key that isn't this contract's vault can't pay it. Stop before reading the chain or moving anything.
+  if (!opts.dryRun && vault().publicKey.toBase58() !== c.escrow.vault) {
+    log(`${c.id}: the vault key here (${vault().publicKey.toBase58()}) isn't this contract's vault (${c.escrow.vault}). Not paying.`);
+    return [];
   }
   const data = await store.load(c.id);
   if (!data) return [];
@@ -45,6 +50,18 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
       payUnits: units.toString(), kind, memo: d.memo, network: c.escrow.network, status: "pending",
     };
     if (opts.dryRun) { done.push({ ...base, status: "dry_run" }); continue; }
+    // The chain is the record that survives a crash or a fresh process. If this day's payment is already
+    // there, record it instead of paying again. If the chain can't be read, don't pay this round.
+    let already: string | undefined;
+    try { already = await paidOnChain(c, d.memo, kind); }
+    catch (e) { log(`${c.id} ${j.day}: can't read the vault's history, not paying this round: ${(e as Error).message}`); continue; }
+    if (already) {
+      const s: Settlement = { ...base, signature: already, status: "confirmed" };
+      await store.append(c.id, "settlements", s);
+      done.push(s);
+      log(`${c.id} ${j.day}: already paid on-chain (${already}). Recorded it.`);
+      continue;
+    }
     // An empty vault isn't a failed payment: wait for funding instead of logging a failure every round.
     vaultNow ??= await balances(c).catch(() => null);
     if (!vaultNow || vaultNow.sol < 0.002 || BigInt(Math.round(vaultNow.usdc * 1e6)) < units) {

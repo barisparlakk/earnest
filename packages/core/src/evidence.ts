@@ -52,3 +52,20 @@ export function parseMemo(memo: string) {
   const m = memo.match(/^earnest:v1 (\S+) (\d{4}-\d{2}-\d{2}) pay=(\d+)bps sha256=([0-9a-f]{64})$/);
   return m ? { contractId: m[1], day: m[2], payBps: Number(m[3]), sha256: m[4] } : null;
 }
+
+/** A transaction from the vault's history, as the RPC lists it. `memo` holds every memo in it, e.g. "[94] earnest:v1 …". */
+export interface VaultTx { signature: string; memo: string | null; err: unknown }
+
+/**
+ * Looks for a payment already on-chain before paying, so a retry or a fresh process can't pay a day twice.
+ * A daily payment matches on contract and day: its evidence hash can differ between attempts. A release
+ * matches its exact memo, because the day's daily payment carries the same contract and day.
+ * History comes newest first; the oldest match is returned, which for a daily payment is the daily one.
+ */
+export function paidBefore(history: VaultTx[], memo: string, kind: "daily" | "release"): string | undefined {
+  const cut = memo.indexOf(" pay=");
+  const needle = kind === "daily" && cut > 0 ? memo.slice(0, cut + 1) : memo;
+  let found: string | undefined;
+  for (const t of history) if (!t.err && t.memo?.includes(needle)) found = t.signature;
+  return found;
+}

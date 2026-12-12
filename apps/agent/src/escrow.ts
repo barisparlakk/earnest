@@ -5,7 +5,7 @@ import {
 import {
   createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import type { Contract } from "@earnest/core";
+import { paidBefore, type Contract } from "@earnest/core";
 import { KEYS_DIR, VAULT_FILE, loadKeypair } from "./paths";
 
 export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
@@ -67,6 +67,12 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
   }
   tx.add(memoIx(kp.publicKey, memo));
   return sendAndConfirmTransaction(conn, tx, [kp]);
+}
+
+/** The signature of a payment this vault already made for the memo's day, if the chain has one. */
+export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<string | undefined> {
+  const history = await connection(c.escrow.network).getSignaturesForAddress(vault().publicKey, { limit: 1000 });
+  return paidBefore(history, memo, kind);
 }
 
 export const vaultExists = () => existsSync(VAULT_FILE);
