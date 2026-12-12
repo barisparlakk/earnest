@@ -108,9 +108,15 @@ export interface Sample {
   market: MarketReading;
   /** "live" = recorded from CoinGecko; "preview" = synthetic data for the UI before recording starts. */
   source: "live" | "preview";
-  /** sha256 of the raw API responses behind this sample (live only). */
+  /** sha256 of canonicalJson of the trimmed raw CoinGecko calls kept in the "raw" stream for this sample (live only). */
   rawDigest?: string;
 }
+
+/** One CoinGecko call as kept behind a reading: the request and only the part of the answer the reading used. */
+export interface RawCall { path: string; params: Record<string, string>; body: unknown }
+
+/** The raw record for one reading. sample.rawDigest is the sha256 of canonicalJson(calls). */
+export interface RawRecord { id: string; contractId: string; t: Iso; calls: RawCall[] }
 
 export interface LiquidityEvent {
   id: string;
@@ -161,6 +167,8 @@ export type FindingKind =
   | "snapshot_gaming"
   | "anomalous_ticker"
   | "loan_sale"
+  | "maker_trades"
+  | "token_move"
   | "breach"
   | "explanation_accepted"
   | "explanation_rejected"

@@ -39,6 +39,47 @@ describe("FileStore", () => {
   });
 });
 
+describe("raw stream", () => {
+  const raw = (id: string, t: string) => ({ id, contractId: c.id, t, calls: [{ path: "/coins/markets", params: { ids: "solana" }, body: [] }] });
+  const rows = [raw("r1", "2026-12-08T23:59:59Z"), raw("r2", "2026-12-09T00:00:00Z"), raw("r3", "2026-12-09T12:30:00Z"), raw("r4", "2026-12-09T23:59:59Z"), raw("r5", "2026-12-10T00:00:00Z")];
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
+
+  it("reads one UTC day from a file store, and load() never pulls raw", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "earnest-raw-"));
+    try {
+      const s = new FileStore(dir);
+      await s.saveContract(c);
+      await s.append(c.id, "raw", rows);
+      expect(ids(await s.readDay<{ id: string }>(c.id, "raw", "2026-12-09"))).toEqual(["r2", "r3", "r4"]);
+      expect(await s.readDay(c.id, "raw", "2026-12-11")).toEqual([]);
+      expect(await s.readDay("EAR-NONE", "raw", "2026-12-09")).toEqual([]);
+      expect(Object.keys((await s.load(c.id))!)).not.toContain("raw");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("reads one UTC day from Supabase with a time window, a page at a time", async () => {
+    const f = fakePostgrest();
+    const s = new SupabaseStore({ url: "https://x.supabase.co/", serviceKey: "k", fetch: f.fetch, retryDelayMs: 0 });
+    await s.append(c.id, "raw", rows);
+    await s.append(c.id, "samples", [{ id: "s1", t: "2026-12-09T05:00:00Z" }]);
+    f.calls.length = 0;
+    expect(ids(await s.readDay<{ id: string }>(c.id, "raw", "2026-12-09"))).toEqual(["r2", "r3", "r4"]);
+    const q = f.calls[0].url.searchParams;
+    expect(q.getAll("t")).toEqual(["gte.2026-12-09T00:00:00Z", "lt.2026-12-10T00:00:00Z"]);
+    expect(q.get("stream")).toBe("eq.raw");
+    // The window rolls over a month end.
+    f.calls.length = 0;
+    await s.readDay(c.id, "raw", "2026-12-31");
+    expect(f.calls[0].url.searchParams.getAll("t")).toEqual(["gte.2026-12-31T00:00:00Z", "lt.2027-01-01T00:00:00Z"]);
+    // The day's own rows may run past one page.
+    const many = Array.from({ length: 2300 }, (_, i) => raw(`m${i}`, `2026-12-12T${String(Math.floor(i / 100)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`));
+    await s.append(c.id, "raw", many);
+    f.calls.length = 0;
+    expect(await s.readDay(c.id, "raw", "2026-12-12")).toHaveLength(2300);
+    expect(f.calls.filter((x) => x.method === "GET")).toHaveLength(3);
+  });
+});
+
 describe("rowKey", () => {
   it("uses the row's id", () => {
     expect(rowKey("samples", { id: "s-1", t: "2026-12-01T00:00:00Z" })).toBe("s-1");
@@ -88,7 +129,11 @@ function fakePostgrest() {
       }
       const after = Number(q.get("seq")?.replace(/^gt\./, "") ?? 0);
       const limit = Number(q.get("limit"));
-      const rows = records.filter((x) => x.contract_id === eq("contract_id") && x.stream === eq("stream") && x.seq > after)
+      // t=gte.<iso> and t=lt.<iso>, as PostgREST reads a time window.
+      const from = q.getAll("t").find((v) => v.startsWith("gte."))?.slice(4);
+      const to = q.getAll("t").find((v) => v.startsWith("lt."))?.slice(3);
+      const inWindow = (t: string | null) => (!from && !to) || (t !== null && (!from || Date.parse(t) >= Date.parse(from)) && (!to || Date.parse(t) < Date.parse(to)));
+      const rows = records.filter((x) => x.contract_id === eq("contract_id") && x.stream === eq("stream") && x.seq > after && inWindow(x.t))
         .sort((a, b) => a.seq - b.seq).slice(0, limit).map((x) => ({ seq: x.seq, body: x.body }));
       return json(rows);
     }
