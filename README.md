@@ -1,0 +1,99 @@
+# Earnest
+
+Escrow for market-making retainers. A token team puts its market maker's monthly fee in escrow on Solana. Earnest reads the market at random moments all day, judges every hour against the contract's terms, calls the maker when something is off, and each day releases only the share that was earned, with a hash of the evidence on chain.
+
+Built for the Long Tail hackathon, AI Agents track.
+
+## The problem
+
+Small token teams pay market makers a fixed monthly fee and lend them tokens. What comes back is a report the maker writes. Depth can appear for the hourly screenshot and disappear in between, someone else's liquidity can be counted as the maker's, and loaned tokens can be sold into the book they were meant to support. The team pays either way.
+
+## What Earnest does
+
+1. **The team funds the escrow.** The month's fee goes into a vault the agent controls. The contract's terms are hashed and written on chain when it opens.
+2. **It reads the market at random moments.** Every 2 to 9 minutes, never on a schedule:
+   - spread and the cost to move the price 2% each way, per exchange, from CoinGecko tickers with depth
+   - the maker's own liquidity in the team's pool, rebuilt from every add and remove their wallets made (CoinGecko onchain liquidity events, PumpSwap and Meteora DAMM v2)
+   - the maker's sales of the token, against the loan allowance (CoinGecko wallet trades)
+   - SOL and BTC one-hour moves, to tell a market crash from a maker failure
+3. **It judges each hour.** An hour is met when at least half of its readings met the term. Market-wide drops and exchange outages are excused, with the reason recorded. Gaps in Earnest's own recording count for the maker. Liquidity that only shows up near the top of the hour stops counting.
+4. **It calls before it holds money back.** Two missed hours in a row is a breach. An ElevenLabs voice agent calls the maker, says it's an AI, gives the numbers and asks what happened. The answer is checked against the data and can change that day's pay. Holding back more than the share the founder agreed to takes a second call, to the founder.
+5. **It settles and signs its work.** Each closed day, one transaction pays the earned share in USDC and carries a memo:
+   ```
+   earnest:v1 EAR-0001 2026-12-11 pay=8789bps sha256=<evidence hash>
+   ```
+   Anyone can download the day's evidence from its statement, hash it, and compare. The held share stays in escrow. The founder can release it later, and what is left goes back to the team when the term ends.
+
+## How it differs
+
+| | What it does | Earnest |
+|---|---|---|
+| Covenant (Crypto World's Fair) | Stops loaned tokens from being dumped | Loan sales are one check of several. Earnest pays for spread, depth and pool liquidity delivered, every day |
+| Tokenomist market-maker depth leaderboard | Ranks makers by depth across tokens | Analytics only. Earnest holds one contract's fee and releases it against that contract's terms |
+| The maker's monthly report | Written by the party being paid | Readings at random times from a third party, hashed and on chain |
+
+## What's in the repo
+
+```
+packages/core   contract types, hourly judgment, evidence hashing, ledger, file store (pure TypeScript)
+apps/agent      recorder, CoinGecko client, devnet escrow and settlement, ElevenLabs agent setup, CLI
+apps/web        Next.js site and app: landing, makers, docs, contract overview, daily statements,
+                live voice calls, payouts, terms, contract setup
+```
+
+Data is kept as JSON lines in `data/` (contracts, readings, liquidity events, trades, explanations, founder decisions, calls, settlements). The agent writes readings and settlements; the web app writes contracts, explanations, decisions and call transcripts. Both judge from the same store with the same code.
+
+Until a live contract has readings, the app shows a sample contract built from generated data. It is labelled as a sample everywhere, and preview data is never paid.
+
+## Running it
+
+Needs Node 22 or later and pnpm.
+
+```bash
+pnpm install
+cp .env.example .env     # add your CoinGecko and ElevenLabs keys; never commit .env
+pnpm dev                 # http://localhost:3000
+pnpm test                # judgment and ledger tests
+```
+
+### Going live
+
+```bash
+pnpm earnest discover <token mint>      # the token's pools and their largest liquidity providers
+pnpm earnest escrow init                # devnet vault key in keys/vault.json (never committed)
+#   fund the vault: devnet SOL from https://faucet.solana.com,
+#   devnet USDC from https://faucet.circle.com (Solana Devnet)
+#   then set up the contract at http://localhost:3000/app/new with the vault address
+pnpm earnest escrow open                # write the terms hash on chain
+pnpm earnest voice setup                # create the maker and founder voice agents
+pnpm agent                              # record, judge and settle until stopped
+```
+
+Other commands:
+
+| Command | Does |
+|---|---|
+| `pnpm earnest check [id]` | One reading, printed, not saved |
+| `pnpm earnest ledger [id]` | Every day's score and pay |
+| `pnpm earnest settle [id] [--dry]` | Pay closed days now, or show what would be paid |
+| `pnpm earnest escrow status [id]` | Vault SOL and USDC |
+| `pnpm earnest escrow refund [id] --confirm` | After the term, send what was held back to the team |
+| `pnpm earnest contract add <file>` | Add a contract saved as JSON from the setup page |
+
+### Keys
+
+| Variable | Used for |
+|---|---|
+| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | Market and onchain reads. `pro` for Analyst and above, `demo` for a demo key |
+| `ELEVENLABS_API_KEY` | Creating the voice agents and signing call URLs. The key never reaches the browser |
+| `ELEVENLABS_VOICE_ID` | Optional voice for both agents |
+| `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID` | Written by `voice setup` |
+| `SOLANA_RPC_URL` | Optional devnet RPC |
+| `EARNEST_DATA_DIR` | Optional data folder |
+
+## Limits
+
+- Everything that writes runs on Solana devnet with devnet USDC. Reads come from mainnet. No real money moves.
+- Exchange depth is the whole order book, not only the maker's orders. No public source splits it by firm, so exchange terms measure the outcome the team pays for.
+- Pool attribution needs pools where the sender of each liquidity event is known: PumpSwap and Meteora DAMM v2 today.
+- The vault is one key held by the agent. A Squads multisig shared by team, maker and agent is next on the roadmap.
