@@ -1,6 +1,6 @@
 import { buildLedger, usdToUnits, type Contract, type Settlement } from "@earnest/core";
 import type { Store } from "@earnest/core/store";
-import { pay } from "./escrow";
+import { balances, pay } from "./escrow";
 import { log } from "./paths";
 
 /**
@@ -12,6 +12,7 @@ export async function settleDue(store: Store, c: Contract, opts: { dryRun?: bool
   if (!data) return [];
   const ledger = await buildLedger({ ...data, now: new Date().toISOString() });
   const done: Settlement[] = [];
+  let vaultNow: Awaited<ReturnType<typeof balances>> | null | undefined;
   for (const d of ledger.days) {
     const j = d.judgment;
     if (j.source === "preview") continue;
@@ -34,6 +35,12 @@ export async function settleDue(store: Store, c: Contract, opts: { dryRun?: bool
       payUnits: units.toString(), kind, memo: d.memo, network: c.escrow.network, status: "pending",
     };
     if (opts.dryRun) { done.push({ ...base, status: "dry_run" }); continue; }
+    // An empty vault isn't a failed payment: wait for funding instead of logging a failure every round.
+    vaultNow ??= await balances(c).catch(() => null);
+    if (!vaultNow || vaultNow.sol < 0.002 || BigInt(Math.round(vaultNow.usdc * 1e6)) < units) {
+      log(`${c.id} ${j.day}: waiting for the vault to be funded (needs ${Number(units) / 1e6} USDC and fee SOL; has ${vaultNow?.usdc ?? "?"} USDC, ${vaultNow?.sol ?? "?"} SOL)`);
+      continue;
+    }
     try {
       const signature = await pay(c, units, d.memo);
       const s: Settlement = { ...base, signature, status: "confirmed" };
