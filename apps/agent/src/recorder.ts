@@ -5,14 +5,20 @@ import { log } from "./paths";
 
 const NET = "solana";
 
-/** Pull new add/remove events for each contract pool. Newest first, stops at the first event already stored. */
+/**
+ * Pull new add/remove events for each contract pool. Newest first, stops at the first event already stored.
+ * A pool seen for the first time is read back to the start of CoinGecko's history: the maker's position is
+ * the sum of every add and remove, and later syncs only look forward, so a short first read would never heal.
+ */
 export async function syncEvents(cg: CoinGecko, store: Store, c: Contract, maxPages = 60): Promise<LiquidityEvent[]> {
   const have = store.read<LiquidityEvent>(c.id, "events");
   const known = new Set(have.map((e) => e.id));
   const fresh: LiquidityEvent[] = [];
   for (const p of c.venues.pools) {
     let cursor: string | undefined;
-    for (let page = 0; page < maxPages; page++) {
+    const firstRead = !have.some((e) => e.pool === p.address);
+    const limit = firstRead ? 1000 : maxPages;
+    for (let page = 0; page < limit; page++) {
       const r = await cg.liquidityEvents(NET, p.address, cursor);
       let hitKnown = false;
       for (const d of r.data ?? []) {

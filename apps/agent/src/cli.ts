@@ -55,7 +55,7 @@ async function main() {
     case "check": {
       const c = pick(sub);
       const cg = new CoinGecko();
-      const events = await syncEvents(cg, store, c, 8);
+      const events = await syncEvents(cg, store, c);
       const s = await takeSample(cg, c, events);
       console.log(describe(c, s));
       console.log(JSON.stringify(s, null, 2));
