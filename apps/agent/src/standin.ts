@@ -2,7 +2,7 @@ import { Keypair } from "@solana/web3.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addDays, dayOf, DEVNET_USDC, makerPosition, topProviders, type CexVenueKpi, type Contract, type LiquidityEvent } from "@earnest/core";
-import type { Store } from "@earnest/core/store";
+import type { StoreBackend } from "@earnest/core/store";
 import { CoinGecko, num, type Ticker } from "./coingecko";
 import { initVault } from "./escrow";
 import { KEYS_DIR, log } from "./paths";
@@ -103,7 +103,7 @@ function roundDown(x: number): number {
   return Math.max(p, Math.floor(x / p) * p);
 }
 
-export async function createStandin(store: Store, mintArg?: string): Promise<Contract> {
+export async function createStandin(store: StoreBackend, mintArg?: string): Promise<Contract> {
   const cg = new CoinGecko();
   const { kp: vaultKp } = initVault();
 
@@ -197,7 +197,7 @@ export async function createStandin(store: Store, mintArg?: string): Promise<Con
     writeFileSync(payFile, JSON.stringify([...payKp.secretKey]), { mode: 0o600 });
   }
 
-  const taken = new Set(store.listContracts().map((c) => c.id));
+  const taken = new Set((await store.listContracts()).map((c) => c.id));
   let n = 2;
   while (taken.has(`EAR-${String(n).padStart(4, "0")}`)) n++;
   const today = dayOf(new Date().toISOString());
@@ -229,7 +229,7 @@ export async function createStandin(store: Store, mintArg?: string): Promise<Con
   const held = s.pools[0]?.makerLiquidityUsd ?? 0;
   draft.venues.pools[0].minMakerLiquidityUsd = roundDown(Math.max(1000, held * 0.8));
 
-  store.saveContract(draft);
-  store.rewrite(draft.id, "events", ev); // the recorder carries on from this full history
+  await store.saveContract(draft);
+  await store.rewrite(draft.id, "events", ev); // the recorder carries on from this full history
   return draft;
 }

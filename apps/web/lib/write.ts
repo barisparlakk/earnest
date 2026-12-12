@@ -1,10 +1,10 @@
-import { Store } from "@earnest/core/store";
+import { openStore } from "@earnest/core/store";
 import { DATA_DIR, getView } from "./data";
 
-/** Writes land in the same files the agent uses, under the contract's id. */
+/** Writes land in the same store the agent uses, under the contract's id. */
 export async function storeFor(id: string) {
   const v = await getView(id);
-  return { v, store: new Store(DATA_DIR) };
+  return { v, store: openStore(DATA_DIR) };
 }
 
 export function bad(msg: string, status = 400) {

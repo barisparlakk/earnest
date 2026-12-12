@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     releasePct: b.choice === "release_pct" ? Math.max(0, Math.min(100, Number(b.releasePct) || 0)) : undefined,
     statement: String(b.statement ?? "").slice(0, 600), callId: typeof b.callId === "string" ? b.callId : undefined,
   };
-  store.append(v.contract.id, "founder", d);
+  await store.append(v.contract.id, "founder", d);
   const after = (await getView(v.contract.id)).days.find((x) => x.judgment.day === b.day)!;
   return Response.json({
     decision: d, payBefore: before.judgment.payUsd, payAfter: after.judgment.payUsd, heldAfter: after.judgment.heldUsd,

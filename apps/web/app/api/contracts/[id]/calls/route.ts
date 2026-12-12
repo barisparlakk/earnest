@@ -17,6 +17,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     })),
     outcome: typeof b.outcome === "string" ? b.outcome.slice(0, 400) : undefined,
   };
-  store.append(v.contract.id, "calls", call);
+  await store.append(v.contract.id, "calls", call);
   return Response.json({ ok: true });
 }

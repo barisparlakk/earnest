@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, topProviders, type Contract, type LiquidityEvent } from "@earnest/core";
-import { Store } from "@earnest/core/store";
+import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
 import { balances, initVault, pay, writeMemo } from "./escrow";
@@ -9,31 +9,32 @@ import { checkVoice, setupVoice } from "./voice";
 import { createStandin } from "./standin";
 import { DATA_DIR, log } from "./paths";
 
-const store = new Store(DATA_DIR);
+const store = openStore(DATA_DIR);
+const where = store.kind === "supabase" ? "Supabase" : DATA_DIR;
 const [cmd, sub, ...rest] = process.argv.slice(2);
 
-const live = () => store.listContracts().filter((c) => !c.sample);
-function pick(id?: string): Contract {
-  const all = live();
-  const c = id ? store.getContract(id) : all[all.length - 1];
-  if (!c) throw new Error(id ? `No contract ${id} in ${DATA_DIR}/contracts` : "No contracts yet. Add one with the web app or: pnpm earnest contract add <file.json>");
+const live = async () => (await store.listContracts()).filter((c) => !c.sample);
+async function pick(id?: string): Promise<Contract> {
+  const all = await live();
+  const c = id ? await store.getContract(id) : all[all.length - 1];
+  if (!c) throw new Error(id ? `No contract ${id} in ${store.kind === "supabase" ? "Supabase" : `${DATA_DIR}/contracts`}` : "No contracts yet. Add one with the web app or: pnpm earnest contract add <file.json>");
   return c;
 }
 
 async function run() {
   const cg = new CoinGecko();
-  log(`Earnest agent. Data in ${DATA_DIR}. Readings every 2 to 9 minutes, at random.`);
+  log(`Earnest agent. Data in ${where}. Readings every 2 to 9 minutes, at random.`);
   let lastTrades = 0;
   let lastSettle = 0;
   for (;;) {
-    const contracts = live().filter((c) => inTerm(c, dayOf(new Date().toISOString())));
+    const contracts = (await live()).filter((c) => inTerm(c, dayOf(new Date().toISOString())));
     if (!contracts.length) log("No contract in term yet. Waiting.");
     for (const c of contracts) {
       try {
         const events = await syncEvents(cg, store, c);
         if (Date.now() - lastTrades > 30 * 60_000) await syncTrades(cg, store, c);
         const s = await takeSample(cg, c, events);
-        store.append(c.id, "samples", s);
+        await store.append(c.id, "samples", s);
         log(`${c.id} ${describe(c, s)}`);
       } catch (e) { log(`${c.id}: reading failed: ${(e as Error).message}`); }
     }
@@ -53,7 +54,7 @@ async function main() {
     case "run": return run();
 
     case "check": {
-      const c = pick(sub);
+      const c = await pick(sub);
       const cg = new CoinGecko();
       const events = await syncEvents(cg, store, c);
       const s = await takeSample(cg, c, events);
@@ -95,10 +96,10 @@ async function main() {
     case "contract": {
       if (sub === "add") {
         const c = JSON.parse(readFileSync(rest[0], "utf8")) as Contract;
-        store.saveContract({ ...c, sample: false });
+        await store.saveContract({ ...c, sample: false });
         log(`Saved ${c.id}. The agent picks it up on its next round.`);
       } else {
-        for (const c of store.listContracts()) console.log(`${c.id}  ${c.token.symbol} with ${c.maker.name}  ${c.term.start} to ${c.term.end}`);
+        for (const c of await store.listContracts()) console.log(`${c.id}  ${c.token.symbol} with ${c.maker.name}  ${c.term.start} to ${c.term.end}`);
       }
       return;
     }
@@ -110,25 +111,25 @@ async function main() {
         console.log(`Vault address: ${kp.publicKey.toBase58()}`);
         console.log("Fund it on devnet:\n  1. Devnet SOL for fees: https://faucet.solana.com\n  2. Devnet USDC: https://faucet.circle.com (choose Solana Devnet)\nThen put this address in the contract's escrow vault field.");
       } else if (sub === "status") {
-        const c = pick(rest[0]);
+        const c = await pick(rest[0]);
         console.log(await balances(c));
       } else if (sub === "open") {
-        const c = pick(rest.find((x) => !x.startsWith("--")));
+        const c = await pick(rest.find((x) => !x.startsWith("--")));
         const h = await sha256Hex(canonicalJson(contractTerms(c)));
         if (c.escrow.termsTx && !rest.includes("--again")) {
           console.log(`Already open: https://explorer.solana.com/tx/${c.escrow.termsTx}?cluster=devnet (run with --again to write the hash again)`);
           return;
         }
         const sig = await writeMemo(c, `earnest:v1 ${c.id} terms sha256=${h}`);
-        store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
+        await store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else if (sub === "refund") {
         // At the end of the term, whatever was held goes back to the team.
-        const c = pick(rest.find((x) => !x.startsWith("--")));
+        const c = await pick(rest.find((x) => !x.startsWith("--")));
         const today = dayOf(new Date().toISOString());
         if (today <= c.term.end) throw new Error(`The term runs until ${c.term.end}. Held money can only go back to the team after it ends.`);
         if (!c.team.refundWallet) throw new Error("The contract has no team refund wallet.");
-        const l = await buildLedger({ ...store.load(c.id)!, now: new Date().toISOString() });
+        const l = await buildLedger({ ...(await store.load(c.id))!, now: new Date().toISOString() });
         const waiting = l.days.filter((d) => d.judgment.status === "awaiting_founder" || d.judgment.status === "ready");
         if (waiting.length) throw new Error(`Settle these days first: ${waiting.map((d) => d.judgment.day).join(", ")}`);
         const b = await balances(c);
@@ -142,7 +143,7 @@ async function main() {
     }
 
     case "settle": {
-      const c = pick(sub && !sub.startsWith("--") ? sub : undefined);
+      const c = await pick(sub && !sub.startsWith("--") ? sub : undefined);
       const r = await settleDue(store, c, { dryRun: process.argv.includes("--dry") });
       if (!r.length) console.log("Nothing to settle. Days settle after they close at 00:00 UTC and any founder decision is in.");
       for (const s of r) console.log(`${s.day}  ${s.status}  pay ${s.payUsd}  held ${s.heldUsd}  ${s.signature ?? s.error ?? ""}`);
@@ -150,8 +151,8 @@ async function main() {
     }
 
     case "ledger": {
-      const c = pick(sub);
-      const data = store.load(c.id)!;
+      const c = await pick(sub);
+      const data = (await store.load(c.id))!;
       const l = await buildLedger({ ...data, now: new Date().toISOString() });
       for (const d of l.days) console.log(`${d.judgment.day}  ${d.judgment.status.padEnd(16)} ${(d.judgment.score * 100).toFixed(1).padStart(5)}%  pay ${d.judgment.payUsd}  held ${d.judgment.heldUsd}  readings ${d.judgment.sampleCount}`);
       return;
@@ -168,6 +169,12 @@ async function main() {
       console.log(`  vault      ${c.escrow.vault} (devnet)`);
       console.log(`\nNext: fund the vault, then pnpm earnest escrow open ${c.id} and pnpm agent`);
       return;
+    }
+
+    case "store": {
+      if (sub === "push") return storePush();
+      if (sub === "check") return storeCheck();
+      throw new Error("Usage: pnpm earnest store push | check");
     }
 
     case "voice": {
@@ -190,8 +197,44 @@ async function main() {
   pnpm earnest escrow refund [id]     after the term, send what was held back to the team
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal
+  pnpm earnest store check            which store is in use, and its rows per contract
+  pnpm earnest store push             copy everything in the data folder to Supabase (safe to rerun)
   pnpm earnest voice setup            create the two ElevenLabs agents
   pnpm earnest voice check            confirm both agents exist`);
+  }
+}
+
+/** Copies every contract and stream from the data folder to Supabase. Rows already there are left as they are. */
+async function storePush() {
+  if (store.kind !== "supabase") {
+    throw new Error("Supabase isn't set up. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env, run supabase/schema.sql once, then try again.");
+  }
+  const files = new FileStore(DATA_DIR);
+  const contracts = await files.listContracts();
+  if (!contracts.length) { console.log(`Nothing to push: no contracts in ${DATA_DIR}/contracts.`); return; }
+  console.log(`Pushing ${contracts.length} contract(s) from ${DATA_DIR} to Supabase.`);
+  for (const c of contracts) {
+    await store.saveContract(c);
+    console.log(c.id);
+    for (const s of STREAMS) {
+      const rows = await files.read(c.id, s);
+      if (!rows.length) continue;
+      const keys = new Set(rows.map((r) => rowKey(s, r))).size;
+      await store.append(c.id, s, rows);
+      const now = (await store.read(c.id, s)).length;
+      console.log(`  ${s.padEnd(13)} ${String(rows.length).padStart(6)} in files, ${String(keys).padStart(6)} distinct, ${String(now).padStart(6)} in Supabase`);
+    }
+  }
+}
+
+/** Says which store is in use and how many rows each contract has per stream. */
+async function storeCheck() {
+  console.log(store.kind === "supabase" ? "Store: Supabase" : `Store: files in ${DATA_DIR} (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase)`);
+  const contracts = await store.listContracts();
+  if (!contracts.length) { console.log("No contracts."); return; }
+  for (const c of contracts) {
+    const counts = await Promise.all(STREAMS.map(async (s) => `${s} ${(await store.read(c.id, s)).length}`));
+    console.log(`${c.id}${c.sample ? " (sample)" : ""}  ${counts.join("  ")}`);
   }
 }
 

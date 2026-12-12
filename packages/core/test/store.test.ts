@@ -1,0 +1,244 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sampleContract, type Settlement } from "../src/index";
+import { FileStore, openStore, rowKey, SupabaseStore } from "../src/store";
+
+const c = sampleContract({ sample: false, id: "EAR-T" });
+
+describe("FileStore", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "earnest-store-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("round-trips contracts and streams in the same files as before", async () => {
+    const s = new FileStore(dir);
+    expect(await s.listContracts()).toEqual([]);
+    expect(await s.getContract(c.id)).toBeNull();
+    expect(await s.load(c.id)).toBeNull();
+    await s.saveContract(c);
+    expect(await s.getContract(c.id)).toEqual(c);
+    expect(readFileSync(join(dir, "contracts", "EAR-T.json"), "utf8")).toBe(JSON.stringify(c, null, 2) + "\n");
+
+    await s.append(c.id, "calls", { id: "a" });
+    await s.append(c.id, "calls", [{ id: "b" }, { id: "c" }]);
+    await s.append(c.id, "calls", []);
+    expect(await s.read(c.id, "calls")).toEqual([{ id: "a" }, { id: "b" }, { id: "c" }]);
+    expect(readFileSync(join(dir, c.id, "calls.jsonl"), "utf8")).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"c"}\n');
+
+    await s.rewrite(c.id, "events", [{ id: "e2" }, { id: "e1" }]);
+    await s.rewrite(c.id, "events", [{ id: "e1" }]);
+    expect(await s.read(c.id, "events")).toEqual([{ id: "e1" }]);
+
+    const all = await s.load(c.id);
+    expect(all?.contract).toEqual(c);
+    expect(all?.calls).toHaveLength(3);
+    expect(all?.samples).toEqual([]);
+    expect((await s.listContracts()).map((x) => x.id)).toEqual(["EAR-T"]);
+  });
+});
+
+describe("rowKey", () => {
+  it("uses the row's id", () => {
+    expect(rowKey("samples", { id: "s-1", t: "2026-12-01T00:00:00Z" })).toBe("s-1");
+  });
+  it("names a settlement by day, kind and time", () => {
+    const s = { day: "2026-12-01", at: "2026-12-02T00:10:00Z", kind: "release" } as Partial<Settlement>;
+    expect(rowKey("settlements", s)).toBe("2026-12-01:release:2026-12-02T00:10:00Z");
+    expect(rowKey("settlements", { ...s, kind: undefined })).toBe("2026-12-01:daily:2026-12-02T00:10:00Z");
+  });
+  it("hashes a row with no id, the same way every time", () => {
+    const k = rowKey("calls", { a: 1 });
+    expect(k).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(rowKey("calls", { a: 1 })).toBe(k);
+  });
+});
+
+/** A small in-memory PostgREST: enough of /contracts and /records to exercise SupabaseStore. */
+function fakePostgrest() {
+  const contracts = new Map<string, unknown>();
+  const records: { seq: number; contract_id: string; stream: string; key: string; t: string | null; body: unknown }[] = [];
+  const calls: { method: string; url: URL; headers: Record<string, string>; body: unknown }[] = [];
+  let seq = 0;
+  const json = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "content-type": "application/json" } });
+  const fetch = (async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    const headers = init.headers as Record<string, string>;
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method: init.method ?? "GET", url, headers, body });
+    const q = url.searchParams;
+    const eq = (k: string) => q.get(k)?.replace(/^eq\./, "");
+    if (url.pathname === "/rest/v1/contracts") {
+      if (init.method === "POST") { contracts.set(body.id, body.body); return new Response(null, { status: 201 }); }
+      const id = eq("id");
+      const rows = [...contracts.entries()].sort(([a], [b]) => a.localeCompare(b))
+        .filter(([k]) => !id || k === id).map(([k, b]) => ({ id: k, body: b }));
+      return json(rows);
+    }
+    if (url.pathname === "/rest/v1/records") {
+      if (init.method === "POST") {
+        const merge = headers.Prefer.includes("merge-duplicates");
+        for (const r of body as typeof records) {
+          const old = records.find((x) => x.contract_id === r.contract_id && x.stream === r.stream && x.key === r.key);
+          if (old) { if (merge) old.body = r.body; continue; }
+          records.push({ ...r, seq: ++seq });
+        }
+        return new Response(null, { status: 201 });
+      }
+      const after = Number(q.get("seq")?.replace(/^gt\./, "") ?? 0);
+      const limit = Number(q.get("limit"));
+      const rows = records.filter((x) => x.contract_id === eq("contract_id") && x.stream === eq("stream") && x.seq > after)
+        .sort((a, b) => a.seq - b.seq).slice(0, limit).map((x) => ({ seq: x.seq, body: x.body }));
+      return json(rows);
+    }
+    return new Response("not found", { status: 404 });
+  }) as unknown as typeof globalThis.fetch;
+  return { fetch, calls, records, contracts };
+}
+
+describe("SupabaseStore", () => {
+  const open = (f: ReturnType<typeof fakePostgrest>) =>
+    new SupabaseStore({ url: "https://x.supabase.co/", serviceKey: "secret-key", fetch: f.fetch, retryDelayMs: 0 });
+
+  it("sends the service key as apikey and bearer, to the REST endpoint", async () => {
+    const f = fakePostgrest();
+    await open(f).getContract("EAR-T");
+    expect(f.calls[0].url.origin + f.calls[0].url.pathname).toBe("https://x.supabase.co/rest/v1/contracts");
+    expect(f.calls[0].headers.apikey).toBe("secret-key");
+    expect(f.calls[0].headers.Authorization).toBe("Bearer secret-key");
+  });
+
+  it("reads 2,500 rows back whole and in order, a page at a time", async () => {
+    const f = fakePostgrest();
+    const s = open(f);
+    const rows = Array.from({ length: 2500 }, (_, i) => ({ id: `s${i}`, t: new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString() }));
+    await s.append(c.id, "samples", rows);
+    f.calls.length = 0;
+    const back = await s.read<{ id: string }>(c.id, "samples");
+    expect(back.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    expect(f.calls.filter((x) => x.method === "GET")).toHaveLength(3);
+  });
+
+  it("appends in batches of at most 500 and ignores keys already stored", async () => {
+    const f = fakePostgrest();
+    const s = open(f);
+    const rows = Array.from({ length: 1200 }, (_, i) => ({ id: `e${i}`, t: "2026-12-01T00:00:00Z" }));
+    await s.append(c.id, "calls", rows);
+    const posts = f.calls.filter((x) => x.method === "POST");
+    expect(posts.map((p) => (p.body as unknown[]).length)).toEqual([500, 500, 200]);
+    for (const p of posts) {
+      expect(p.headers.Prefer).toBe("resolution=ignore-duplicates,return=minimal");
+      expect(p.url.searchParams.get("on_conflict")).toBe("contract_id,stream,key");
+    }
+    const first = (posts[0].body as Record<string, unknown>[])[0];
+    expect(Object.keys(first).sort()).toEqual(["body", "contract_id", "key", "stream", "t"]);
+    expect(first).toMatchObject({ contract_id: c.id, stream: "calls", key: "e0", t: "2026-12-01T00:00:00Z" });
+
+    await s.append(c.id, "calls", { id: "e0", changed: true });
+    expect(f.records).toHaveLength(1200);
+    expect((await s.read(c.id, "calls"))[0]).toEqual({ id: "e0", t: "2026-12-01T00:00:00Z" });
+  });
+
+  it("rewrites by upserting every row in batches, de-duplicated by key", async () => {
+    const f = fakePostgrest();
+    const s = open(f);
+    const ev = (i: number, extra = {}) => ({ id: `ev${i}`, t: new Date(Date.UTC(2026, 11, 1) + i * 1000).toISOString(), ...extra });
+    await s.rewrite(c.id, "events", [ev(1), ev(2)]);
+    f.calls.length = 0;
+    const all = [...Array.from({ length: 700 }, (_, i) => ev(i)), ev(5, { fixed: true })];
+    await s.rewrite(c.id, "events", all);
+    const posts = f.calls.filter((x) => x.method === "POST");
+    expect(posts.map((p) => (p.body as unknown[]).length)).toEqual([500, 200]);
+    for (const p of posts) expect(p.headers.Prefer).toBe("resolution=merge-duplicates,return=minimal");
+    const back = await s.read<{ id: string; fixed?: boolean }>(c.id, "events");
+    expect(back).toHaveLength(700);
+    expect(back.map((r) => r.id)).toEqual(Array.from({ length: 700 }, (_, i) => `ev${i}`)); // time order, as on disk
+    expect(back[5].fixed).toBe(true);
+  });
+
+  it("keys settlements without ids", async () => {
+    const f = fakePostgrest();
+    const s = open(f);
+    const base = { contractId: c.id, day: "2026-12-01", at: "2026-12-02T00:10:00Z" };
+    await s.append(c.id, "settlements", [{ ...base }, { ...base, kind: "release" }, { ...base }]);
+    expect(f.records.map((r) => r.key)).toEqual(["2026-12-01:daily:2026-12-02T00:10:00Z", "2026-12-01:release:2026-12-02T00:10:00Z"]);
+    expect(f.records[0].t).toBe("2026-12-02T00:10:00Z");
+  });
+
+  it("saves, lists and loads contracts", async () => {
+    const f = fakePostgrest();
+    const s = open(f);
+    await s.saveContract({ ...c, id: "EAR-2" });
+    await s.saveContract(c);
+    await s.saveContract({ ...c, label: "changed" });
+    const save = f.calls.find((x) => x.method === "POST")!;
+    expect(save.url.searchParams.get("on_conflict")).toBe("id");
+    expect(save.headers.Prefer).toBe("resolution=merge-duplicates,return=minimal");
+    expect((await s.listContracts()).map((x) => x.id)).toEqual(["EAR-2", "EAR-T"]);
+    expect((await s.getContract("EAR-T"))?.label).toBe("changed");
+    expect(await s.getContract("nope")).toBeNull();
+    await s.append(c.id, "samples", { id: "s1", t: "2026-12-01T00:00:00Z" });
+    const data = await s.load(c.id);
+    expect(data?.samples).toEqual([{ id: "s1", t: "2026-12-01T00:00:00Z" }]);
+    expect(data?.settlements).toEqual([]);
+    expect(await s.load("nope")).toBeNull();
+  });
+
+  it("retries busy and failing responses, then reports the status without the key", async () => {
+    let n = 0;
+    const flaky = (async () => {
+      n++;
+      if (n === 1) throw new TypeError("fetch failed");
+      if (n === 2) return new Response("slow down", { status: 429 });
+      if (n === 3) return new Response("oops", { status: 503 });
+      return new Response("[]", { status: 200 });
+    }) as unknown as typeof fetch;
+    const s = new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "secret-key", fetch: flaky, retryDelayMs: 0 });
+    expect(await s.listContracts()).toEqual([]);
+    expect(n).toBe(4);
+
+    const denied = (async () => new Response(JSON.stringify({ message: "permission denied for table records" }), { status: 401 })) as unknown as typeof fetch;
+    const d = new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "secret-key", fetch: denied, retryDelayMs: 0 });
+    const err = await d.read(c.id, "samples").catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("401");
+    expect((err as Error).message).toContain("permission denied");
+    expect((err as Error).message).not.toContain("secret-key");
+
+    let tries = 0;
+    const down = (async () => { tries++; return new Response("x".repeat(1000), { status: 500 }); }) as unknown as typeof fetch;
+    const e2 = await new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "k", fetch: down, retryDelayMs: 0, retries: 2 })
+      .getContract("EAR-T").catch((e: Error) => e);
+    expect(tries).toBe(3);
+    expect((e2 as Error).message.length).toBeLessThan(400);
+  });
+});
+
+describe("openStore", () => {
+  const saved = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY };
+  afterEach(() => {
+    if (saved.url === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = saved.url;
+    if (saved.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = saved.key;
+  });
+
+  it("uses files when either Supabase setting is missing or empty", () => {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    expect(openStore("/nowhere")).toBeInstanceOf(FileStore);
+    process.env.SUPABASE_URL = "";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "";
+    expect(openStore("/nowhere")).toBeInstanceOf(FileStore);
+    process.env.SUPABASE_URL = "https://x.supabase.co";
+    expect(openStore("/nowhere")).toBeInstanceOf(FileStore);
+    process.env.SUPABASE_URL = "";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
+    expect(openStore("/nowhere")).toBeInstanceOf(FileStore);
+  });
+
+  it("uses Supabase when both are set", () => {
+    process.env.SUPABASE_URL = "https://x.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
+    expect(openStore("/nowhere")).toBeInstanceOf(SupabaseStore);
+  });
+});

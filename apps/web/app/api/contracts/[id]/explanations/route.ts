@@ -20,7 +20,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     venue: typeof b.venue === "string" && b.venue ? b.venue : breach?.component === "pool" ? undefined : breach?.venue,
     statement: String(b.statement).slice(0, 600), callId: typeof b.callId === "string" ? b.callId : undefined,
   };
-  store.append(v.contract.id, "explanations", e);
+  await store.append(v.contract.id, "explanations", e);
   const after = (await getView(v.contract.id)).days.find((d) => d.judgment.day === b.day)!;
   const f = after.judgment.findings.find((x) => x.evidence?.explanationId === e.id);
   const accepted = f?.kind === "explanation_accepted";

@@ -1,5 +1,5 @@
 import { canonicalJson, makerPosition, sha256Hex, type CexReading, type Contract, type LiquidityEvent, type PoolReading, type Sample, type WalletTrade } from "@earnest/core";
-import type { Store } from "@earnest/core/store";
+import type { StoreBackend } from "@earnest/core/store";
 import { CoinGecko, num } from "./coingecko";
 import { log } from "./paths";
 
@@ -10,8 +10,8 @@ const NET = "solana";
  * A pool seen for the first time is read back to the start of CoinGecko's history: the maker's position is
  * the sum of every add and remove, and later syncs only look forward, so a short first read would never heal.
  */
-export async function syncEvents(cg: CoinGecko, store: Store, c: Contract, maxPages = 60): Promise<LiquidityEvent[]> {
-  const have = store.read<LiquidityEvent>(c.id, "events");
+export async function syncEvents(cg: CoinGecko, store: StoreBackend, c: Contract, maxPages = 60): Promise<LiquidityEvent[]> {
+  const have = await store.read<LiquidityEvent>(c.id, "events");
   const known = new Set(have.map((e) => e.id));
   const fresh: LiquidityEvent[] = [];
   for (const p of c.venues.pools) {
@@ -38,7 +38,7 @@ export async function syncEvents(cg: CoinGecko, store: Store, c: Contract, maxPa
   }
   if (fresh.length) {
     const all = [...have, ...fresh].sort((a, b) => a.t.localeCompare(b.t));
-    store.rewrite(c.id, "events", all);
+    await store.rewrite(c.id, "events", all);
     log(`${c.id}: ${fresh.length} new liquidity events`);
     return all;
   }
@@ -46,9 +46,9 @@ export async function syncEvents(cg: CoinGecko, store: Store, c: Contract, maxPa
 }
 
 /** Trades in the contract token from the maker's wallets over the last 7 days, to check loan sales. */
-export async function syncTrades(cg: CoinGecko, store: Store, c: Contract): Promise<void> {
+export async function syncTrades(cg: CoinGecko, store: StoreBackend, c: Contract): Promise<void> {
   if (!c.loan || !c.token.mint) return;
-  const have = store.read<WalletTrade>(c.id, "trades");
+  const have = await store.read<WalletTrade>(c.id, "trades");
   const byId = new Map(have.map((t) => [t.id, t]));
   for (const w of c.maker.wallets) {
     let cursor: string | undefined;
@@ -69,7 +69,7 @@ export async function syncTrades(cg: CoinGecko, store: Store, c: Contract): Prom
       if (!cursor) break;
     }
   }
-  if (byId.size !== have.length) store.rewrite(c.id, "trades", [...byId.values()].sort((a, b) => a.t.localeCompare(b.t)));
+  if (byId.size !== have.length) await store.rewrite(c.id, "trades", [...byId.values()].sort((a, b) => a.t.localeCompare(b.t)));
 }
 
 /** One reading of everything the contract measures, at this moment. */
