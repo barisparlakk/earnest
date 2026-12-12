@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, topProviders, type Contract, type LiquidityEvent } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
@@ -211,17 +212,25 @@ async function storePush() {
   }
   const files = new FileStore(DATA_DIR);
   const contracts = await files.listContracts();
-  if (!contracts.length) { console.log(`Nothing to push: no contracts in ${DATA_DIR}/contracts.`); return; }
-  console.log(`Pushing ${contracts.length} contract(s) from ${DATA_DIR} to Supabase.`);
-  for (const c of contracts) {
-    await store.saveContract(c);
-    console.log(c.id);
+  // Records can exist without a contract file: calls and decisions made on the sample contract.
+  const folders = existsSync(DATA_DIR)
+    ? readdirSync(DATA_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name !== "contracts" && STREAMS.some((s) => existsSync(join(DATA_DIR, d.name, `${s}.jsonl`))))
+      .map((d) => d.name)
+    : [];
+  const ids = [...new Set([...contracts.map((c) => c.id), ...folders])].sort();
+  if (!ids.length) { console.log(`Nothing to push in ${DATA_DIR}.`); return; }
+  console.log(`Pushing ${contracts.length} contract(s) and the records of ${ids.length} from ${DATA_DIR} to Supabase.`);
+  for (const id of ids) {
+    const c = contracts.find((x) => x.id === id);
+    if (c) await store.saveContract(c);
+    console.log(c ? id : `${id} (records only, no contract file)`);
     for (const s of STREAMS) {
-      const rows = await files.read(c.id, s);
+      const rows = await files.read(id, s);
       if (!rows.length) continue;
       const keys = new Set(rows.map((r) => rowKey(s, r))).size;
-      await store.append(c.id, s, rows);
-      const now = (await store.read(c.id, s)).length;
+      await store.append(id, s, rows);
+      const now = (await store.read(id, s)).length;
       console.log(`  ${s.padEnd(13)} ${String(rows.length).padStart(6)} in files, ${String(keys).padStart(6)} distinct, ${String(now).padStart(6)} in Supabase`);
     }
   }
