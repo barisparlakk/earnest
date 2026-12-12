@@ -35,13 +35,13 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 ## What's in the repo
 
 ```
-packages/core   contract types, hourly judgment, evidence hashing, ledger, file store (pure TypeScript)
+packages/core   contract types, hourly judgment, evidence hashing, ledger, store (pure TypeScript)
 apps/agent      recorder, CoinGecko client, devnet escrow and settlement, ElevenLabs agent setup, CLI
 apps/web        Next.js site and app: landing, makers, docs, contract overview, daily statements,
                 live voice calls, payouts, terms, contract setup
 ```
 
-Data is kept as JSON lines in `data/` (contracts, readings, liquidity events, trades, explanations, founder decisions, calls, settlements). The agent writes readings and settlements; the web app writes contracts, explanations, decisions and call transcripts. Both judge from the same store with the same code.
+Data is kept as JSON lines in `data/` (contracts, readings, liquidity events, trades, explanations, founder decisions, calls, settlements), or in a Supabase database when one is set up. The agent writes readings and settlements; the web app writes contracts, explanations, decisions and call transcripts. Both judge from the same store with the same code.
 
 Until a live contract has readings, the app shows a sample contract built from generated data. It is labelled as a sample everywhere, and preview data is never paid.
 
@@ -53,7 +53,7 @@ Needs Node 22 or later and pnpm.
 pnpm install
 cp .env.example .env     # add your CoinGecko and ElevenLabs keys; never commit .env
 pnpm dev                 # http://localhost:3000
-pnpm test                # judgment and ledger tests
+pnpm test                # judgment, ledger and store tests
 ```
 
 ### Going live
@@ -81,6 +81,30 @@ Other commands:
 | `pnpm earnest escrow status [id]` | Vault SOL and USDC |
 | `pnpm earnest escrow refund [id] --confirm` | After the term, send what was held back to the team |
 | `pnpm earnest contract add <file>` | Add a contract saved as JSON from the setup page |
+| `pnpm earnest store check` | Which store is in use, and its rows per contract |
+| `pnpm earnest store push` | Copy everything in `data/` to Supabase. Safe to run again |
+
+### Shared store (Supabase)
+
+By default everything lives in `data/` on the machine that runs the agent. To run the web app somewhere else, like Vercel, both sides need one shared store. Earnest uses a Supabase database for that; the free plan is enough.
+
+1. Create a project at https://supabase.com.
+2. Open the SQL editor, paste `supabase/schema.sql` and run it. It can be run again safely.
+3. In Project Settings, API, copy the project URL and the `service_role` key into `.env` as `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. That key bypasses row security, so it stays on the server: never in the browser, never with a `NEXT_PUBLIC_` prefix.
+4. `pnpm earnest store push` copies the contracts and records in `data/` across. Rows already there are left alone.
+5. Restart the agent. `pnpm earnest store check` should say Supabase.
+
+With either variable empty, the agent and the web app go back to `data/`. Supabase keeps rows in the order they were written; writing a row it already has, by the row's id, does nothing, so a retried write never doubles a reading.
+
+### Deploying the web app (Vercel)
+
+The web app runs on Vercel with the Supabase store. The agent keeps running on your own machine and writes to the same database.
+
+1. Import the repo in Vercel. Root directory `apps/web`, framework Next.js, install command `pnpm install` (it installs the whole monorepo from the root).
+2. Set these environment variables: `ELEVENLABS_API_KEY`, `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+3. Deploy.
+
+Without the Supabase variables the deployed app still shows the sample contract, but it can't save anything.
 
 ### Keys
 
@@ -92,6 +116,7 @@ Other commands:
 | `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID` | Written by `voice setup` |
 | `SOLANA_RPC_URL` | Optional devnet RPC |
 | `EARNEST_DATA_DIR` | Optional data folder |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Optional shared store. Server only; leave empty to use `data/` |
 
 ## Limits
 
