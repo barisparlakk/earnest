@@ -15,7 +15,7 @@ function fmtValue(v: number | null, unit: "pct" | "usd") {
 const hh = (h: number) => String(h).padStart(2, "0");
 
 function cellLabel(c: HourCell, unit: "pct" | "usd") {
-  if (c.status === "nodata") return `${hh(c.hour)}:00 UTC, no reading`;
+  if (c.status === "nodata") return `${hh(c.hour)}:00 UTC, ${c.reason === "Before the contract opened" || c.reason === "Hour not reached yet" ? c.reason.toLowerCase() : "no reading"}`;
   return `${hh(c.hour)}:00 UTC, ${STATUS_WORD[c.status]}, ${fmtValue(c.value, unit)}`;
 }
 
