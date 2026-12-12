@@ -291,7 +291,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       hours: range(e.fromHour, e.toHour),
       title: accepted ? "Maker's explanation accepted" : "Maker's explanation not supported",
       detail: `“${e.statement}” ${why}`,
-      evidence: { category: e.category, callId: e.callId },
+      evidence: { category: e.category, callId: e.callId, explanationId: e.id },
     });
   }
 

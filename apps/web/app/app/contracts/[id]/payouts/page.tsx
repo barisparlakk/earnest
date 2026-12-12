@@ -1,0 +1,49 @@
+import Link from "next/link";
+import { AppHeader } from "@/components/app/AppHeader";
+import { ContractTitle } from "@/components/app/ContractTitle";
+import { fmtDay, fmtTime, getView, short, usd } from "@/lib/data";
+
+export const dynamic = "force-dynamic";
+
+export default async function Payouts({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const v = await getView(id);
+  const c = v.contract;
+  const rows = [...v.settlements].sort((a, b) => b.day.localeCompare(a.day));
+  const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
+  return (
+    <>
+      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="payouts" />
+      <main className="wrap" style={{ paddingBottom: 80 }}>
+        <ContractTitle c={c} />
+        <dl className="kv" style={{ marginBottom: 36 }}>
+          <dt>Escrow vault</dt><dd className="code">{c.escrow.vault}</dd>
+          <dt>Pays to</dt><dd className="code">{c.maker.payoutWallet}</dd>
+          <dt>Token</dt><dd>USDC on Solana {c.escrow.network}, {c.escrow.scale === 1 ? "at full value" : `scaled by ${c.escrow.scale} for the hackathon`}</dd>
+        </dl>
+        {rows.length === 0 && <p className="small">No payouts yet. The first one goes out after the first full day closes at 00:00 UTC.</p>}
+        {rows.length > 0 && (
+          <table className="plain">
+            <thead><tr><th>Day</th><th>Paid</th><th>Held</th><th>USDC sent</th><th>Memo</th><th>Transaction</th></tr></thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.day + s.at}>
+                  <td><Link className="link" href={`/app/contracts/${c.id}/${s.day}`}>{fmtDay(s.day, { day: "numeric", month: "short" })}</Link><div className="small">{fmtTime(s.at)}</div></td>
+                  <td className="num">{usd(s.payUsd)}</td>
+                  <td className="num" style={{ color: s.heldUsd > 0 ? "var(--stamp)" : undefined }}>{usd(s.heldUsd)}</td>
+                  <td className="num">{(Number(s.payUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })}</td>
+                  <td className="code" style={{ maxWidth: 300, fontSize: 12.5 }}>{s.memo}</td>
+                  <td>
+                    {s.signature
+                      ? <a className="link" href={`https://explorer.solana.com/tx/${s.signature}${cluster}`} target="_blank" rel="noreferrer">{short(s.signature, 6, 6)}</a>
+                      : <span className="small">{s.status === "dry_run" ? "Preview, not sent" : s.status === "failed" ? `Failed: ${s.error ?? "unknown"}` : "Pending"}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </main>
+    </>
+  );
+}

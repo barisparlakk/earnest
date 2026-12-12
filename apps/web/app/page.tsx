@@ -4,7 +4,7 @@ import { Microprint } from "@/components/Microprint";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { LedgerGrid } from "@/components/LedgerGrid";
-import { VerifyHash } from "@/components/VerifyHash";
+import { Statement } from "@/components/Statement";
 import { getPreview, sealHours, fmtDay, pct, usd } from "@/lib/data";
 import { ledgerRows } from "@/lib/ledger";
 
@@ -180,60 +180,7 @@ export default async function Home() {
             </div>
             <p className="lede">This is the statement for {fmtDay(fj.day)} on the sample contract. Point at any hour to see the reading behind it, then hash the evidence yourself.</p>
           </div>
-          <article className="cert">
-            <div className="cert-in">
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap", alignItems: "baseline", borderBottom: "1px solid var(--rule-strong)", paddingBottom: 18, marginBottom: 28 }}>
-                <div>
-                  <div className="h3">Statement {c.id}, {fmtDay(fj.day)}</div>
-                  <div className="small">{c.team.name} retains {c.maker.name} for {c.token.symbol}. Sample contract with preview data.</div>
-                </div>
-                <span className="small condensed">{fj.sampleCount} readings, all times UTC</span>
-              </div>
-              <div className="cert-grid">
-                <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-                  <Seal hours={sealHours(fj.cells)} hash={feature.sha256} size={340} label={`Seal for ${fmtDay(fj.day)}`} />
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                    <div>
-                      <div className="small">Paid to maker</div>
-                      <div className="figure num" style={{ fontSize: 34 }}>{usd(fj.payUsd)}</div>
-                    </div>
-                    <div>
-                      <div className="small">Held in escrow</div>
-                      <div className="figure num" style={{ fontSize: 34, color: "var(--stamp)" }}>{usd(fj.heldUsd)}</div>
-                    </div>
-                  </div>
-                  <dl className="kv">
-                    {fj.components.map((s) => (
-                      <div key={s.component} style={{ display: "contents" }}>
-                        <dt>{s.component === "depth" ? "Depth" : s.component === "pool" ? "Pool" : "Spread"}, weight {pct(s.weight, 0)}</dt>
-                        <dd className="num">{pct(s.score)} of hours met</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 30, minWidth: 0 }}>
-                  <LedgerGrid rows={rows} />
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    <div className="h3">Rulings</div>
-                    {fj.findings.filter((f) => f.severity !== "info" || f.kind === "founder_decision").slice(0, 5).map((f, i) => (
-                      <div key={i} style={{ display: "grid", gridTemplateColumns: "10px 1fr", gap: 14 }}>
-                        <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: 8, background: f.severity === "serious" || f.kind === "breach" ? "var(--stamp)" : "var(--plate)" }} />
-                        <div>
-                          <div style={{ fontWeight: 540 }}>{f.title}</div>
-                          <div className="small">{f.detail}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 18, display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div className="small">Memo written with the payment</div>
-                    <span className="code">{feature.memo}</span>
-                    <VerifyHash canonical={feature.canonical} expected={feature.sha256} fileName={`earnest-${c.id}-${fj.day}.json`} />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </article>
+          <Statement c={c} d={feature} />
         </section>
 
         {/* ── Rulings ──────────────────────────────────────── */}

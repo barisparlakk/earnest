@@ -1,44 +1,76 @@
+import path from "node:path";
 import {
-  addDays, buildEvidence, generatePreview, judgeDay, memoFor, PREVIEW_DAYS, PREVIEW_START,
-  type CallRecord, type Contract, type DayJudgment, type HourCell,
+  buildLedger, generatePreview, usdToUnits,
+  type CallRecord, type FounderDecision, type HourCell, type Ledger, type LedgerDay, type MakerExplanation, type Settlement,
 } from "@earnest/core";
+import { Store } from "@earnest/core/store";
 import type { SealHour } from "./seal";
 
-export interface DayView {
-  judgment: DayJudgment;
-  sha256: string;
-  canonical: string;
-  memo: string;
-}
+export type { LedgerDay };
+/** A day as the pages show it. */
+export interface DayView extends LedgerDay { signature?: string }
 
-export interface PreviewView {
-  contract: Contract;
+export interface View extends Ledger {
   days: DayView[];
-  calls: CallRecord[];
-  now: string;
+  source: "live" | "preview";
+  lastReadingAt: string | null;
+  readings: number;
 }
 
-let cache: Promise<PreviewView> | null = null;
+/** Where the agent writes. Defaults to <repo>/data. */
+export const DATA_DIR = process.env.EARNEST_DATA_DIR ?? path.resolve(process.cwd(), "../../data");
 
-export function getPreview(): Promise<PreviewView> {
-  if (!cache) cache = build();
-  return cache;
+/** The sample contract, plus any calls or decisions recorded against it here. */
+export function getPreview(): Promise<View> {
+  return buildPreview();
 }
 
-async function build(): Promise<PreviewView> {
+async function buildPreview(): Promise<View> {
   const p = generatePreview();
-  const days: DayView[] = [];
-  for (let i = 0; i < PREVIEW_DAYS; i++) {
-    const day = addDays(PREVIEW_START, i);
-    const judgment = judgeDay({
-      contract: p.contract, day, samples: p.samples, trades: p.trades, explanations: p.explanations,
-      founder: p.founder.find((f) => f.day === day), now: p.now,
-    });
-    const { sha256, canonical } = await buildEvidence(p.contract, judgment, p.samples, p.events, p.trades);
-    days.push({ judgment, sha256, canonical, memo: memoFor(p.contract.id, day, judgment.score, sha256) });
-  }
-  return { contract: p.contract, days, calls: p.calls, now: p.now };
+  const store = new Store(DATA_DIR);
+  p.explanations.push(...store.read<MakerExplanation>(p.contract.id, "explanations"));
+  p.founder.push(...store.read<FounderDecision>(p.contract.id, "founder"));
+  p.calls.push(...store.read<CallRecord>(p.contract.id, "calls"));
+  const first = await buildLedger({ ...p, settlements: [] });
+  // Closed, decided preview days get a dry-run settlement, clearly marked as not sent.
+  const settlements: Settlement[] = first.days
+    .filter((d) => d.judgment.status === "ready")
+    .map((d) => ({
+      contractId: p.contract.id, day: d.judgment.day, at: `${d.judgment.day}T23:59:00Z`, evidenceSha256: d.sha256,
+      payUsd: d.judgment.payUsd, heldUsd: d.judgment.heldUsd, payUnits: usdToUnits(p.contract, d.judgment.payUsd).toString(),
+      memo: d.memo, network: "devnet", status: "dry_run",
+    }));
+  const l = await buildLedger({ ...p, settlements });
+  return { ...l, days: l.days.map(withSig), source: "preview", ...lastOf(p.samples.filter((x) => x.t <= p.now)) };
 }
+
+/** Every contract the agent has written, newest first. Empty when nothing runs yet. */
+export function listLive() {
+  return new Store(DATA_DIR).listContracts();
+}
+
+/** A live contract by id, or the sample when the id is the sample's or nothing is live. */
+export async function getView(id?: string): Promise<View> {
+  const store = new Store(DATA_DIR);
+  const pv = await getPreview();
+  if (!id || id === pv.contract.id) {
+    if (id) return pv;
+    const live = store.listContracts().filter((c) => !c.sample);
+    if (!live.length) return pv;
+    id = live[live.length - 1].id;
+  }
+  const data = store.load(id);
+  if (!data) return pv;
+  const l = await buildLedger({ ...data, now: new Date().toISOString() });
+  return { ...l, days: l.days.map(withSig), source: "live", ...lastOf(data.samples) };
+}
+
+const lastOf = (xs: { t: string }[]) => ({
+  lastReadingAt: xs.length ? xs.reduce((m, x) => (x.t > m ? x.t : m), xs[0].t) : null,
+  readings: xs.length,
+});
+
+const withSig = (d: LedgerDay): DayView => ({ ...d, signature: d.settlement?.signature });
 
 /** Collapse a day's cells into the 24 sectors of its seal. */
 export function sealHours(cells: HourCell[]): SealHour[] {
@@ -57,6 +89,8 @@ export function sealHours(cells: HourCell[]): SealHour[] {
 
 export const fmtDay = (day: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" }) =>
   new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
+export const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " UTC";
 
 export const pct = (x: number, digits = 1) => `${(x * 100).toFixed(digits).replace(/\.0$/, "")}%`;
 export const usd = (n: number, digits = 2) =>

@@ -1,0 +1,72 @@
+import { hh } from "@earnest/core";
+import { AppHeader } from "@/components/app/AppHeader";
+import { ContractTitle } from "@/components/app/ContractTitle";
+import { CallConsole, type CallSetup } from "@/components/app/CallConsole";
+import { Transcript } from "@/components/app/Transcript";
+import { fmtDay, getView, usd, type View } from "@/lib/data";
+
+export const dynamic = "force-dynamic";
+
+function setups(v: View): CallSetup[] {
+  const c = v.contract;
+  const out: CallSetup[] = [];
+  const withBreach = [...v.days].reverse().find((d) => d.judgment.breaches.length > 0 && d.judgment.status !== "settled") ?? [...v.days].reverse().find((d) => d.judgment.breaches.length > 0);
+  if (withBreach) {
+    const j = withBreach.judgment;
+    const b = [...j.breaches].sort((x, y) => y.hours - x.hours)[0];
+    const what = b.component === "pool" ? `${c.maker.name}'s own liquidity in ${b.venueName}` : `${b.component === "depth" ? "±2% depth" : "spread"} on ${b.venueName}`;
+    const summary = `${what} was ${b.component === "spread" ? "wider than" : "under"} the contracted ${b.component === "spread" ? `${b.threshold}%` : usd(b.threshold, 0)} from ${hh(b.fromHour)} to ${hh(b.toHour + 1)} UTC on ${fmtDay(j.day)}`;
+    out.push({
+      contractId: c.id, kind: "maker", day: j.day, breachId: b.id,
+      title: `Ask ${c.maker.name} about ${fmtDay(j.day, { day: "numeric", month: "long" })}`,
+      brief: `${summary[0].toUpperCase()}${summary.slice(1)}. Earnest asks what happened and checks the answer against the data. An answer that holds up changes the pay right away.`,
+      payUsd: j.payUsd, feeUsd: j.dailyFeeUsd,
+      vars: {
+        token: c.token.symbol, maker_name: c.maker.name, team_name: c.team.name, day_label: fmtDay(j.day, { day: "numeric", month: "long" }),
+        breach_summary: summary, venue: b.venue, from_hour: b.fromHour, to_hour: b.toHour, pay_usd: usd(j.payUsd), fee_usd: usd(j.dailyFeeUsd),
+        grace_left: c.rules.graceHoursPerMonth - j.graceHoursUsed,
+      },
+    });
+  }
+  const forFounder = [...v.days].reverse().find((d) => d.judgment.status === "awaiting_founder") ?? [...v.days].reverse().find((d) => d.judgment.heldUsd > 0 && d.judgment.status !== "open");
+  if (forFounder) {
+    const j = forFounder.judgment;
+    const said = j.findings.filter((f) => f.kind === "explanation_accepted" || f.kind === "explanation_rejected").map((f) => f.detail).join(" ") || "The maker has not explained the gap.";
+    const issues = j.findings.filter((f) => f.kind === "breach" || f.kind === "snapshot_gaming" || f.kind === "loan_sale").map((f) => f.title).join("; ");
+    out.push({
+      contractId: c.id, kind: "founder", day: j.day,
+      title: `Ask ${c.team.founderName} about holding ${usd(j.heldUsd)}`,
+      brief: `On ${fmtDay(j.day, { day: "numeric", month: "long" })} the rules would hold back ${usd(j.heldUsd)}, more than the ${c.rules.founderApprovalHoldPct}% the founder lets Earnest hold alone. Earnest asks before it holds it.`,
+      payUsd: j.payUsd, feeUsd: j.dailyFeeUsd,
+      vars: {
+        token: c.token.symbol, maker_name: c.maker.name, founder_name: c.team.founderName, day_label: fmtDay(j.day, { day: "numeric", month: "long" }),
+        issues, maker_said: said, pay_usd: usd(j.payUsd), held_usd: usd(j.heldUsd), fee_usd: usd(j.dailyFeeUsd), hold_limit_pct: c.rules.founderApprovalHoldPct,
+      },
+    });
+  }
+  return out;
+}
+
+export default async function Calls({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const v = await getView(id);
+  const c = v.contract;
+  const s = setups(v);
+  return (
+    <>
+      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="calls" />
+      <main className="wrap" style={{ paddingBottom: 80 }}>
+        <ContractTitle c={c} />
+        <section style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+          {s.length === 0 && <p className="small">Nothing to call about. Earnest calls the maker after a breach of two hours or more, and the founder before holding back more than {c.rules.founderApprovalHoldPct}% of a day.</p>}
+          {s.map((x) => <CallConsole key={x.kind + x.day} setup={x} />)}
+        </section>
+        <section style={{ marginTop: 64 }}>
+          <h2 className="h3" style={{ fontSize: 24, fontWeight: 440, marginBottom: 18 }}>Every call so far</h2>
+          {v.calls.length === 0 && <p className="small">No calls yet.</p>}
+          <div className="two">{[...v.calls].reverse().map((call) => <Transcript key={call.id} c={c} call={call} />)}</div>
+        </section>
+      </main>
+    </>
+  );
+}

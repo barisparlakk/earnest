@@ -1,0 +1,65 @@
+import { contractTerms, sha256Hex, canonicalJson } from "@earnest/core";
+import { AppHeader } from "@/components/app/AppHeader";
+import { ContractTitle } from "@/components/app/ContractTitle";
+import { getView, pct, usd } from "@/lib/data";
+
+export const dynamic = "force-dynamic";
+
+export default async function Terms({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const v = await getView(id);
+  const c = v.contract;
+  const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
+  return (
+    <>
+      <AppHeader contractId={c.id} sample={v.source === "preview"} tab="terms" />
+      <main className="wrap" style={{ paddingBottom: 80 }}>
+        <ContractTitle c={c} />
+        <div className="two" style={{ alignItems: "start" }}>
+          <section style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+            <div>
+              <h2 className="h3" style={{ marginBottom: 12 }}>Order books</h2>
+              <table className="plain"><thead><tr><th>Exchange</th><th>Max spread</th><th>Min depth within ±2%</th></tr></thead>
+                <tbody>{c.venues.cex.map((x) => <tr key={x.exchangeId}><td>{x.exchangeName}{x.target ? `, ${c.token.symbol}/${x.target}` : ""}</td><td className="num">{x.maxSpreadPct}%</td><td className="num">{usd(x.minDepthUsd, 0)} each side</td></tr>)}</tbody>
+              </table>
+            </div>
+            <div>
+              <h2 className="h3" style={{ marginBottom: 12 }}>Pools</h2>
+              <table className="plain"><thead><tr><th>Pool</th><th>Maker&rsquo;s own liquidity, at least</th></tr></thead>
+                <tbody>{c.venues.pools.map((p) => <tr key={p.address}><td>{p.name ?? p.dex}<div className="code" style={{ fontSize: 12 }}>{p.address}</div></td><td className="num">{usd(p.minMakerLiquidityUsd, 0)}</td></tr>)}</tbody>
+              </table>
+            </div>
+            <div>
+              <h2 className="h3" style={{ marginBottom: 12 }}>Maker wallets</h2>
+              {c.maker.wallets.map((w) => <div key={w} className="code" style={{ padding: "6px 0", borderTop: "1px solid var(--rule)" }}>{w}</div>)}
+            </div>
+          </section>
+          <section style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+            <div>
+              <h2 className="h3" style={{ marginBottom: 12 }}>Money</h2>
+              <dl className="kv">
+                <dt>Monthly fee</dt><dd className="num">{usd(c.term.monthlyFeeUsd, 0)}</dd>
+                <dt>Weights</dt><dd>Spread {pct(c.weights.spread, 0)}, depth {pct(c.weights.depth, 0)}, pool {pct(c.weights.pool, 0)}</dd>
+                {c.loan && (<><dt>Token loan</dt><dd className="num">{c.loan.amount.toLocaleString("en-US")} {c.token.symbol}, net sales up to {c.loan.maxNetSellPerDay.toLocaleString("en-US")} a day</dd></>)}
+              </dl>
+            </div>
+            <div>
+              <h2 className="h3" style={{ marginBottom: 12 }}>Rules</h2>
+              <dl className="kv">
+                <dt>Grace</dt><dd>{c.rules.graceHoursPerMonth} hours a month for planned maintenance the maker reports</dd>
+                <dt>Founder&rsquo;s yes</dt><dd>Needed before holding back more than {c.rules.founderApprovalHoldPct}% of a day</dd>
+                <dt>Market crash</dt><dd>Hours where SOL or BTC falls {c.rules.marketCrashPct}% or more are excused</dd>
+                <dt>Outage</dt><dd>An exchange with no fresh data for {c.rules.staleMinutes} minutes is excused</dd>
+                <dt>Snapshot check</dt><dd>Readings within {c.rules.edgeMinutes} minutes of the hour are compared with the rest</dd>
+              </dl>
+            </div>
+            <div className="specimen" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <span className="small">sha256 of these terms, written on chain when the contract opened</span>
+              <span className="code">{termsHash}</span>
+            </div>
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}

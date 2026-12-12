@@ -1,0 +1,42 @@
+import Link from "next/link";
+import { AppHeader } from "@/components/app/AppHeader";
+import { ContractTitle } from "@/components/app/ContractTitle";
+import { Seal } from "@/components/Seal";
+import { fmtDay, getView, pct, sealHours, usd } from "@/lib/data";
+
+export const dynamic = "force-dynamic";
+
+const WORD = { open: "Open", ready: "Ready to settle", awaiting_founder: "Waiting on the founder", settled: "Settled" } as const;
+
+export default async function Statements({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const v = await getView(id);
+  const base = `/app/contracts/${v.contract.id}`;
+  return (
+    <>
+      <AppHeader contractId={v.contract.id} sample={v.source === "preview"} tab="statements" />
+      <main className="wrap" style={{ paddingBottom: 80 }}>
+        <ContractTitle c={v.contract} />
+        <table className="plain">
+          <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Paid</th><th>Held</th><th>Breaches</th><th>State</th></tr></thead>
+          <tbody>
+            {[...v.days].reverse().map((d) => {
+              const j = d.judgment;
+              return (
+                <tr key={j.day}>
+                  <td><Seal hours={sealHours(j.cells)} hash={d.sha256} size={48} reveal={false} label="" /></td>
+                  <td><Link className="link" href={`${base}/${j.day}`}>{fmtDay(j.day)}</Link></td>
+                  <td className="num">{pct(j.score)}</td>
+                  <td className="num">{usd(j.payUsd)}</td>
+                  <td className="num" style={{ color: j.heldUsd > 0 ? "var(--stamp)" : undefined }}>{usd(j.heldUsd)}</td>
+                  <td className="num">{j.breaches.length || "None"}</td>
+                  <td>{WORD[j.status]}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </main>
+    </>
+  );
+}
