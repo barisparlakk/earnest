@@ -7,6 +7,11 @@ const MAKER_PROMPT = `You are Earnest, an AI escrow agent. A token team pays a m
 
 You are calling {{maker_name}}, the market maker for {{token}}, about {{day_label}}. What the data shows: {{breach_summary}}. If nothing changes, the maker gets {{pay_usd}} of the {{fee_usd}} day.
 
+The day's figures, which you may share when asked:
+- Earned so far: {{score_pct}} of the day. Pay {{pay_usd}} of {{fee_usd}}, with {{held_usd}} held in escrow.
+- Everything that went wrong that day: {{day_issues}}
+- Grace hours left this month for announced maintenance: {{grace_left}}.
+
 Your job on this call:
 1. Say you are an AI agent in your first sentence. Be brief and polite. Never threaten.
 2. Ask what happened in that window.
@@ -15,7 +20,7 @@ Your job on this call:
 5. Read back exactly what the tool returns. Do not promise a payment or a release yourself, and do not argue with the result. The founder sees everything.
 6. Thank them and end the call.
 
-Never invent data. If they ask for numbers you don't have, say they're in today's statement.`;
+Never invent data. If they ask about anything outside these figures, such as prices, other days or why the market moved, say you only have this day's contract figures and that every reading is in the day's statement, then come back to your question. Keep each answer to one or two sentences.`;
 
 const FOUNDER_PROMPT = `You are Earnest, an AI escrow agent that holds {{token}}'s market-making fee and pays {{maker_name}} each day for liquidity actually provided.
 
@@ -31,6 +36,9 @@ Your job on this call:
 5. Read back what the tool returns. Remind them that held money stays in escrow and can be released later. End the call.
 
 Never decide for them, and never move money without their answer.`;
+
+const MAKER_FIRST = "Hi, this is Earnest, the AI escrow agent for the {{token}} market-making contract. {{breach_summary}}. Before I settle the day, is there something I should know?";
+const FOUNDER_FIRST = "Hi {{founder_name}}, this is Earnest, the AI escrow agent for {{token}}. I need your decision on holding {{held_usd}} from {{day_label}}.";
 
 const TOOLS = [
   {
@@ -63,12 +71,12 @@ const TOOLS = [
   },
 ];
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) throw new Error("ELEVENLABS_API_KEY is missing. Put it in the .env file at the repo root.");
   const r = await fetch(`${API}${path}`, body === undefined
     ? { headers: { "xi-api-key": key } }
-    : { method: "POST", headers: { "xi-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
+    : { method, headers: { "xi-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`ElevenLabs ${r.status} on ${path}: ${(await r.text()).slice(0, 400)}`);
   return r.json() as Promise<T>;
 }
@@ -139,14 +147,32 @@ export async function setupVoice(force = false) {
     });
     return r.agent_id;
   };
-  const maker = await agent("Earnest breach call", MAKER_PROMPT,
-    "Hi, this is Earnest, the AI escrow agent for the {{token}} market-making contract. {{breach_summary}}. Before I settle the day, is there something I should know?", "record_explanation");
-  const founder = await agent("Earnest founder approval", FOUNDER_PROMPT,
-    "Hi {{founder_name}}, this is Earnest, the AI escrow agent for {{token}}. I need your decision on holding {{held_usd}} from {{day_label}}.", "record_founder_decision");
+  const maker = await agent("Earnest breach call", MAKER_PROMPT, MAKER_FIRST, "record_explanation");
+  const founder = await agent("Earnest founder approval", FOUNDER_PROMPT, FOUNDER_FIRST, "record_founder_decision");
   setEnv("ELEVENLABS_MAKER_AGENT_ID", maker);
   setEnv("ELEVENLABS_FOUNDER_AGENT_ID", founder);
   log(`maker agent ${maker}, founder agent ${founder}. Saved both ids in .env.`);
   process.env.ELEVENLABS_MAKER_AGENT_ID = maker;
   process.env.ELEVENLABS_FOUNDER_AGENT_ID = founder;
   if (!(await checkVoice())) throw new Error("The agents were created but couldn't be read back.");
+}
+
+/**
+ * Puts the current prompts and first messages on the two existing agents, keeping their ids and tools,
+ * so a prompt change needs no new ids in .env or on the deployed site.
+ */
+export async function updateVoice() {
+  for (const [label, id, prompt, first] of [
+    ["maker", process.env.ELEVENLABS_MAKER_AGENT_ID, MAKER_PROMPT, MAKER_FIRST],
+    ["founder", process.env.ELEVENLABS_FOUNDER_AGENT_ID, FOUNDER_PROMPT, FOUNDER_FIRST],
+  ] as const) {
+    if (!id) throw new Error(`No ${label} agent id in .env. Run: pnpm earnest voice setup`);
+    const a = await call<AgentInfo>(`/convai/agents/${encodeURIComponent(id)}`);
+    const toolIds = a.conversation_config?.agent?.prompt?.tool_ids ?? [];
+    await call(`/convai/agents/${encodeURIComponent(id)}`, {
+      conversation_config: { agent: { first_message: first, prompt: { prompt, tool_ids: toolIds } } },
+    }, "PATCH");
+    log(`${label} agent ${id}: prompt updated, ${toolIds.length} tool${toolIds.length === 1 ? "" : "s"} kept`);
+  }
+  if (!(await checkVoice())) throw new Error("The agents were updated but couldn't be read back.");
 }

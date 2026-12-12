@@ -6,7 +6,7 @@ import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
 import { balances, initVault, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
-import { checkVoice, setupVoice } from "./voice";
+import { checkVoice, setupVoice, updateVoice } from "./voice";
 import { createStandin } from "./standin";
 import { DATA_DIR, log } from "./paths";
 
@@ -182,7 +182,8 @@ async function main() {
 
     case "voice": {
       if (sub === "check") { if (!(await checkVoice())) process.exitCode = 1; return; }
-      if (sub && sub !== "setup") throw new Error("Usage: pnpm earnest voice setup [--force] | check");
+      if (sub === "update") return updateVoice();
+      if (sub && sub !== "setup") throw new Error("Usage: pnpm earnest voice setup [--force] | update | check");
       return setupVoice(rest.includes("--force"));
     }
 
@@ -203,6 +204,7 @@ async function main() {
   pnpm earnest store check            which store is in use, and its rows per contract
   pnpm earnest store push             copy everything in the data folder to Supabase (safe to rerun)
   pnpm earnest voice setup            create the two ElevenLabs agents
+  pnpm earnest voice update           put the current prompts on both agents, same ids
   pnpm earnest voice check            confirm both agents exist`);
   }
 }
