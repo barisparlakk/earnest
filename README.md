@@ -2,7 +2,27 @@
 
 Escrow for market-making retainers. A token team puts its market maker's monthly fee in escrow on Solana. Earnest reads the market at random moments all day, judges every hour against the contract's terms, calls the maker when something is off, and each day releases only the share that was earned, with a hash of the evidence on chain.
 
-Built for the Long Tail hackathon, AI Agents track.
+Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everything in this repo was written during the hackathon; the first commit is from 12 December 2026.
+
+**Live app:** https://earnest-rust.vercel.app
+
+## Try it
+
+- **A live contract.** [EAR-0002](https://earnest-rust.vercel.app/app/contracts/EAR-0002) runs on a real pool, 1WIN/SOL on Meteora DAMM v2. Earnest reads it from CoinGecko every 2 to 9 minutes and pays each closed day on Solana devnet. Until a client's pool and wallets arrive, the pool's most active large liquidity provider stands in for the maker, and the site labels it a stand-in everywhere.
+- **A day with breaches.** The sample contract is generated data, labelled as such, built to show every rule at work. Open its [statement for 11 December](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11): hour by hour, two breaches, an excuse that didn't hold up, the founder's decision, and the memo written with the payment. "Check the hash in your browser" recomputes the evidence hash.
+- **The voice calls.** On the sample's [Calls page](https://earnest-rust.vercel.app/app/contracts/EAR-0001/calls), start the call to the maker about the breach, or to the founder about the hold, and play that side at your microphone. What is said is checked against the data and changes the day's pay on screen. On the public site, live contracts don't take calls or decisions; the sample does.
+- **On chain (devnet).**
+  - Escrow vault: [`3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j`](https://explorer.solana.com/address/3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j?cluster=devnet)
+  - Terms hash for EAR-0002, written when the contract opened: [transaction](https://explorer.solana.com/tx/3pMw2scov2AGizPk85xJ8v7gSvstp5nztdXVkFGE6LzaET6ojtsies8R6Jivcnny9LnGMP4gZ6ynjFV6Q18vp277?cluster=devnet)
+  - Daily payments with their evidence memo: [EAR-0002 payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0002/payouts), the first one after 13 December closes.
+- **Locally, with no keys.** `pnpm install && pnpm dev` opens the site with the sample contract. Recording live data needs a CoinGecko key, and settling needs a funded devnet vault (see Running it).
+
+## Where the AI is
+
+Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. Two parts, on purpose:
+
+- **The judgment is code, not a model.** Whether an hour was met, whether a market-wide drop or an exchange outage excuses it, and how much a day pays are computed from CoinGecko readings by the same functions in the agent and the web app (`packages/core`). The same evidence always gives the same pay, and anyone can rerun it; the statement's hash check runs in your browser.
+- **The conversation is a model.** When a breach lasts two hours, Earnest sets up a call with the maker. An ElevenLabs voice agent, started from the Calls page in the browser for now, says it's an AI, gives the numbers and asks what happened. It sorts the answer into a category (exchange outage, market move, maintenance, mistake) and hands it to the code, which checks it against the readings: an outage claim holds only if that exchange's CoinGecko tickers went stale in the window. A second agent asks the founder before more than the agreed share of a day is held back.
 
 ## The problem
 
@@ -20,7 +40,7 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 4. **It calls before it holds money back.** Two missed hours in a row is a breach. An ElevenLabs voice agent calls the maker, says it's an AI, gives the numbers and asks what happened. The answer is checked against the data and can change that day's pay. Holding back more than the share the founder agreed to takes a second call, to the founder.
 5. **It settles and signs its work.** Each closed day, one transaction pays the earned share in USDC and carries a memo:
    ```
-   earnest:v1 EAR-0001 2026-12-11 pay=8789bps sha256=<evidence hash>
+   earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=<evidence hash>
    ```
    Anyone can download the day's evidence from its statement, hash it, and compare. The held share stays in escrow. The founder can release it later, and what is left goes back to the team when the term ends.
 
@@ -50,7 +70,7 @@ CoinGecko is where every number Earnest judges comes from. The agent calls the P
 | The maker's own liquidity in the team's pool: every add and remove, with the wallet that sent it, summed into a position | `/onchain/networks/solana/pools/{pool}/liquidity_events` | Every reading, `syncEvents` in `recorder.ts` |
 | The pool's reserves and prices, to value that position | `/onchain/networks/solana/pools/{pool}` | Every reading |
 | Spread and the cost to move the price 2% each way, per exchange | `/coins/{id}/tickers` with `depth=true` | Every reading, for exchange terms |
-| SOL, BTC and the token's one-hour moves, to tell a market-wide crash from a maker failure | `/coins/markets` | Every reading |
+| SOL, BTC and the token's one-hour moves, to tell a market-wide crash from a maker failure, measured from five-minute prices over the last hour (the markets list's own 1h figure refreshes only about hourly, so it is the fallback) | `/coins/{id}/market_chart/range`, `/coins/markets` | Every reading |
 | The maker's sales of the token, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes |
 | A live stand-in contract before a client's pool arrives: Solana pools with real depth, then the most active large liquidity provider | `/onchain/pools/megafilter`, `/onchain/networks/solana/dexes`, `/onchain/networks/solana/tokens/{mint}/pools`, `/coins/solana/contract/{mint}` | `pnpm earnest standin` |
 
@@ -62,7 +82,7 @@ Wherever the app shows CoinGecko data it credits CoinGecko with its logo, linked
 
 - **Escrow vault.** The month's fee sits in USDC in a vault on Solana devnet. The agent holds the vault key (`apps/agent/src/escrow.ts`).
 - **Terms on chain.** When a contract opens, `pnpm earnest escrow open` writes the sha256 of its terms in a memo (`earnest:v1 EAR-0002 terms sha256=…`). Neither side can change the terms quietly afterwards. The terms page links the transaction.
-- **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8789bps sha256=…`). The payment and its evidence can't be separated. The payouts page links every transaction on the explorer.
+- **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=…`). The payment and its evidence can't be separated. The payouts page links every transaction on the explorer.
 - **Held money.** What wasn't earned stays in the vault. The founder can release it later in a top-up transaction, and the rest goes back to the team when the term ends.
 - **Solana market data.** The pools are Solana DEX pools (PumpSwap and Meteora DAMM v2), read from mainnet through CoinGecko. All writes go to devnet; no real money moves.
 
@@ -146,13 +166,15 @@ With Supabase, the setup page doesn't save new contracts unless `EARNEST_WEB_CON
 
 | Variable | Used for |
 |---|---|
-| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | Market and onchain reads. `pro` for Analyst and above, `demo` for a demo key |
+| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | Market and onchain reads. Built and run on an Analyst (Pro API) key: `pro`. A Demo key works with `demo` for the endpoints its plan includes; any it doesn't are named in the agent's log |
 | `ELEVENLABS_API_KEY` | Creating the voice agents and signing call URLs. The key never reaches the browser |
 | `ELEVENLABS_VOICE_ID` | Optional voice for both agents |
 | `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID` | Written by `voice setup` |
 | `SOLANA_RPC_URL` | Optional devnet RPC |
 | `EARNEST_DATA_DIR` | Optional data folder |
 | `EARNEST_WEB_CONTRACTS` | Optional. `on` lets the setup page save contracts to Supabase |
+| `EARNEST_LIVE_WRITES` | Optional. `on` lets this copy of the app take calls and decisions on live contracts. Leave it off on a public deployment |
+| `NEXT_PUBLIC_SITE_URL` | Optional. The site's address for link previews; defaults to the Vercel one |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Optional shared store. Server only; leave empty to use `data/` |
 
 ## Limits
