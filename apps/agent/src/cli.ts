@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, topProviders, type Contract, type LiquidityEvent } from "@earnest/core";
+import { randomUUID } from "node:crypto";
+import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
@@ -169,11 +170,35 @@ async function main() {
       return;
     }
 
+    case "founder": {
+      // The founder's ruling on a held day, for a contract whose founder decides outside the web app
+      // (a stand-in's founder is its operator). Recorded like a decision made on the founder's call.
+      const [day, choice, ...more] = rest;
+      const choices: FounderChoice[] = ["approve_hold", "release_full", "release_pct"];
+      const pctArg = choice === "release_pct" ? Number(more.shift()) : undefined;
+      if (!sub || !/^\d{4}-\d{2}-\d{2}$/.test(day ?? "") || !choices.includes(choice as FounderChoice) || (choice === "release_pct" && !(pctArg! >= 0 && pctArg! <= 100)) || !more.length) {
+        throw new Error("Usage: pnpm earnest founder <id> <day> approve_hold|release_full|release_pct <0-100> <statement>");
+      }
+      const c = await pick(sub);
+      const data = (await store.load(c.id))!;
+      const before = (await buildLedger({ ...data, now: new Date().toISOString() })).days.find((d) => d.judgment.day === day);
+      if (!before) throw new Error(`${c.id} has no ${day}.`);
+      if (before.judgment.status === "open") throw new Error(`${day} hasn't closed yet. The founder rules on a closed day.`);
+      const d: FounderDecision = {
+        id: `fd_${randomUUID()}`, contractId: c.id, day, at: new Date().toISOString(), choice: choice as FounderChoice,
+        releasePct: pctArg, statement: more.join(" ").slice(0, 600),
+      };
+      await store.append(c.id, "founder", d);
+      const after = (await buildLedger({ ...(await store.load(c.id))!, now: new Date().toISOString() })).days.find((x) => x.judgment.day === day)!;
+      log(`${c.id} ${day}: ${c.team.founderName} chose ${choice}. Pay ${after.judgment.payUsd}, held ${after.judgment.heldUsd}. The agent pays it on its next round.`);
+      return;
+    }
+
     case "ledger": {
       const c = await pick(sub);
       const data = (await store.load(c.id))!;
       const l = await buildLedger({ ...data, now: new Date().toISOString() });
-      for (const d of l.days) console.log(`${d.judgment.day}  ${d.judgment.status.padEnd(16)} ${(d.judgment.score * 100).toFixed(1).padStart(5)}%  pay ${d.judgment.payUsd}  held ${d.judgment.heldUsd}  readings ${d.judgment.sampleCount}`);
+      for (const d of l.days) console.log(`${d.judgment.day}  ${d.judgment.status.padEnd(16)} ${(d.judgment.score * 100).toFixed(1).padStart(5)}%  pay ${d.judgment.payUsd}  held ${d.judgment.heldUsd}  readings ${d.judgment.sampleCount}  hours ${d.judgment.coverage.recorded}/${d.judgment.coverage.hours}`);
       return;
     }
 
@@ -221,6 +246,7 @@ async function main() {
   pnpm earnest escrow refund [id]     after the term, send what was held back to the team
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal
+  pnpm earnest founder <id> <day> approve_hold|release_full|release_pct <pct> <statement>   the founder's ruling on a held day
   pnpm earnest store check            which store is in use, and its rows per contract
   pnpm earnest store push             copy everything in the data folder to Supabase (safe to rerun)
   pnpm earnest voice setup            create the two ElevenLabs agents
