@@ -61,11 +61,18 @@ export interface VaultTx { signature: string; memo: string | null; err: unknown 
  * A daily payment matches on contract and day: its evidence hash can differ between attempts. A release
  * matches its exact memo, because the day's daily payment carries the same contract and day.
  * History comes newest first; the oldest match is returned, which for a daily payment is the daily one.
+ * The memo comes back as it was sent, so the record carries the hash that is actually on chain.
  */
-export function paidBefore(history: VaultTx[], memo: string, kind: "daily" | "release"): string | undefined {
+export function paidBefore(history: VaultTx[], memo: string, kind: "daily" | "release"): { signature: string; memo: string } | undefined {
   const cut = memo.indexOf(" pay=");
   const needle = kind === "daily" && cut > 0 ? memo.slice(0, cut + 1) : memo;
-  let found: string | undefined;
-  for (const t of history) if (!t.err && t.memo?.includes(needle)) found = t.signature;
+  let found: { signature: string; memo: string } | undefined;
+  for (const t of history) {
+    if (t.err || !t.memo) continue;
+    const at = t.memo.indexOf(needle);
+    if (at < 0) continue;
+    const sent = t.memo.slice(at).match(/^earnest:v1 \S+ \d{4}-\d{2}-\d{2} pay=\d+bps sha256=[0-9a-f]{64}/)?.[0] ?? memo;
+    found = { signature: t.signature, memo: sent };
+  }
   return found;
 }

@@ -1,7 +1,16 @@
-import { buildLedger, usdToUnits, type Contract, type Settlement } from "@earnest/core";
+import { buildLedger, parseMemo, usdToUnits, type Contract, type FrozenEvidence, type Settlement } from "@earnest/core";
 import type { StoreBackend } from "@earnest/core/store";
 import { balances, paidOnChain, pay, vault } from "./escrow";
 import { log } from "./paths";
+
+/** What settling needs from the chain. Tests pass their own. */
+export interface Chain {
+  vaultAddress(): string;
+  paidOnChain: typeof paidOnChain;
+  balances: typeof balances;
+  pay: typeof pay;
+}
+const solana: Chain = { vaultAddress: () => vault().publicKey.toBase58(), paidOnChain, balances, pay };
 
 /** Confirmed payments whose record failed to save, per contract. Held in memory until the store takes them. */
 const unrecorded = new Map<string, Settlement[]>();
@@ -10,7 +19,8 @@ const unrecorded = new Map<string, Settlement[]>();
  * Pays every closed, decided day that hasn't been paid, and tops up a paid day when the founder
  * released held money afterwards. Days waiting on the founder are left alone. Preview data is never paid.
  */
-export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun?: boolean } = {}): Promise<Settlement[]> {
+export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun?: boolean; chain?: Chain; now?: string } = {}): Promise<Settlement[]> {
+  const chain = opts.chain ?? solana;
   // A payment that went out but couldn't be recorded is recorded first. Until it is, nothing else pays:
   // the ledger would still see that day as unpaid and pay it again.
   const owed = unrecorded.get(c.id) ?? [];
@@ -19,13 +29,13 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
     catch (e) { log(`${c.id}: still can't record ${owed.length} confirmed payment(s): ${(e as Error).message}. Not paying anything else.`); return []; }
   }
   // A key that isn't this contract's vault can't pay it. Stop before reading the chain or moving anything.
-  if (!opts.dryRun && vault().publicKey.toBase58() !== c.escrow.vault) {
-    log(`${c.id}: the vault key here (${vault().publicKey.toBase58()}) isn't this contract's vault (${c.escrow.vault}). Not paying.`);
+  if (!opts.dryRun && chain.vaultAddress() !== c.escrow.vault) {
+    log(`${c.id}: the vault key here (${chain.vaultAddress()}) isn't this contract's vault (${c.escrow.vault}). Not paying.`);
     return [];
   }
   const data = await store.load(c.id);
   if (!data) return [];
-  const ledger = await buildLedger({ ...data, now: new Date().toISOString() });
+  const ledger = await buildLedger({ ...data, now: opts.now ?? new Date().toISOString() });
   const done: Settlement[] = [];
   let vaultNow: Awaited<ReturnType<typeof balances>> | null | undefined;
   for (const d of ledger.days) {
@@ -52,25 +62,32 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
     if (opts.dryRun) { done.push({ ...base, status: "dry_run" }); continue; }
     // The chain is the record that survives a crash or a fresh process. If this day's payment is already
     // there, record it instead of paying again. If the chain can't be read, don't pay this round.
-    let already: string | undefined;
-    try { already = await paidOnChain(c, d.memo, kind); }
+    let already: Awaited<ReturnType<typeof paidOnChain>>;
+    try { already = await chain.paidOnChain(c, d.memo, kind); }
     catch (e) { log(`${c.id} ${j.day}: can't read the vault's history, not paying this round: ${(e as Error).message}`); continue; }
     if (already) {
-      const s: Settlement = { ...base, signature: already, status: "confirmed" };
+      // Recorded with the memo that went out, so the record points at the evidence saved before that payment.
+      const sha = parseMemo(already.memo)?.sha256 ?? base.evidenceSha256;
+      const s: Settlement = { ...base, memo: already.memo, evidenceSha256: sha, signature: already.signature, status: "confirmed" };
       await store.append(c.id, "settlements", s);
       done.push(s);
-      log(`${c.id} ${j.day}: already paid on-chain (${already}). Recorded it.`);
+      log(`${c.id} ${j.day}: already paid on-chain (${already.signature}). Recorded it.`);
       continue;
     }
     // An empty vault isn't a failed payment: wait for funding instead of logging a failure every round.
-    vaultNow ??= await balances(c).catch(() => null);
+    vaultNow ??= await chain.balances(c).catch(() => null);
     if (!vaultNow || vaultNow.sol < 0.002 || BigInt(Math.round(vaultNow.usdc * 1e6)) < units) {
       log(`${c.id} ${j.day}: waiting for the vault to be funded (needs ${Number(units) / 1e6} USDC and fee SOL; has ${vaultNow?.usdc ?? "?"} USDC, ${vaultNow?.sol ?? "?"} SOL)`);
       continue;
     }
+    // The evidence the memo hashes is saved before the money moves. Without it nobody could re-check the
+    // payment later, so if it can't be saved, nothing is paid this round.
+    const frozen: FrozenEvidence = { id: d.sha256, contractId: c.id, day: j.day, at: base.at, sha256: d.sha256, canonical: d.canonical };
+    try { await store.append(c.id, "evidence", frozen); }
+    catch (e) { log(`${c.id} ${j.day}: can't save the evidence, not paying this round: ${(e as Error).message}`); continue; }
     let signature: string;
     try {
-      signature = await pay(c, units, d.memo);
+      signature = await chain.pay(c, units, d.memo);
     } catch (e) {
       const s: Settlement = { ...base, status: "failed", error: String((e as Error).message ?? e).slice(0, 300) };
       await store.append(c.id, "settlements", s);
@@ -88,6 +105,7 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
       done.push(s);
       return done;
     }
+    vaultNow = { ...vaultNow, usdc: vaultNow.usdc - Number(units) / 1e6 };
     done.push(s);
     log(`${c.id} ${j.day}: ${kind === "release" ? "released" : "paid"} ${Number(units) / 1e6} USDC (day total ${j.payUsd} USD, held ${j.heldUsd}). ${signature}`);
   }

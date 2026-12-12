@@ -18,11 +18,11 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
-  CallRecord, Contract, FounderDecision, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
+  CallRecord, Contract, FounderDecision, FrozenEvidence, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
 } from "./types";
 
-export type Stream = "samples" | "events" | "trades" | "explanations" | "founder" | "calls" | "settlements";
-export const STREAMS: Stream[] = ["samples", "events", "trades", "explanations", "founder", "calls", "settlements"];
+export type Stream = "samples" | "events" | "trades" | "explanations" | "founder" | "calls" | "settlements" | "evidence";
+export const STREAMS: Stream[] = ["samples", "events", "trades", "explanations", "founder", "calls", "settlements", "evidence"];
 
 export interface StoreData {
   contract: Contract;
@@ -33,6 +33,8 @@ export interface StoreData {
   founder: FounderDecision[];
   calls: CallRecord[];
   settlements: Settlement[];
+  /** Evidence saved at payment time, one row per memo hash. */
+  evidence?: FrozenEvidence[];
 }
 
 export interface StoreBackend {
@@ -50,7 +52,7 @@ export interface StoreBackend {
 async function loadFrom(store: StoreBackend, id: string): Promise<StoreData | null> {
   const contract = await store.getContract(id);
   if (!contract) return null;
-  const [samples, events, trades, explanations, founder, calls, settlements] = await Promise.all([
+  const [samples, events, trades, explanations, founder, calls, settlements, evidence] = await Promise.all([
     store.read<Sample>(id, "samples"),
     store.read<LiquidityEvent>(id, "events"),
     store.read<WalletTrade>(id, "trades"),
@@ -58,8 +60,9 @@ async function loadFrom(store: StoreBackend, id: string): Promise<StoreData | nu
     store.read<FounderDecision>(id, "founder"),
     store.read<CallRecord>(id, "calls"),
     store.read<Settlement>(id, "settlements"),
+    store.read<FrozenEvidence>(id, "evidence"),
   ]);
-  return { contract, samples, events, trades, explanations, founder, calls, settlements };
+  return { contract, samples, events, trades, explanations, founder, calls, settlements, evidence };
 }
 
 export class FileStore implements StoreBackend {

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { notFound } from "next/navigation";
 import {
-  buildLedger, generatePreview, sampleContract, usdToUnits,
+  asPaid, buildLedger, generatePreview, sampleContract, usdToUnits,
   type CallRecord, type FounderDecision, type HourCell, type Ledger, type LedgerDay, type MakerExplanation, type Settlement,
 } from "@earnest/core";
 import { openStore } from "@earnest/core/store";
@@ -99,7 +99,8 @@ const lastOf = (xs: { t: string }[]) => ({
   readings: xs.length,
 });
 
-const withSig = (d: LedgerDay): DayView => ({ ...d, signature: d.settlement?.signature });
+/** Paid days are shown as they were paid: the saved evidence and the memo that went on chain. */
+const withSig = (d: LedgerDay): DayView => ({ ...asPaid(d), signature: d.settlement?.signature });
 
 /** Collapse a day's cells into the 24 sectors of its seal. */
 export function sealHours(cells: HourCell[]): SealHour[] {

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "tsx --env-file-if-exists=../../.env src/cli.ts run",
     "cli": "tsx --env-file-if-exists=../../.env src/cli.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@earnest/core": "workspace:*",
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@types/node": "^22",
     "tsx": "^4.20.0",
-    "typescript": "*"
+    "typescript": "*",
+    "vitest": "^3.2.7"
   }
 }

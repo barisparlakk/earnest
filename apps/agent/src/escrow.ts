@@ -69,8 +69,8 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
   return sendAndConfirmTransaction(conn, tx, [kp]);
 }
 
-/** The signature of a payment this vault already made for the memo's day, if the chain has one. */
-export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<string | undefined> {
+/** A payment this vault already made for the memo's day, if the chain has one: its signature and memo as sent. */
+export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<{ signature: string; memo: string } | undefined> {
   const history = await connection(c.escrow.network).getSignaturesForAddress(vault().publicKey, { limit: 1000 });
   return paidBefore(history, memo, kind);
 }

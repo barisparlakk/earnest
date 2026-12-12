@@ -16,7 +16,12 @@ const STATUS_WORD = {
 export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayView; sampleLabel?: boolean }) {
   const j = d.judgment;
   const rows = ledgerRows(c, j);
-  const shownFindings = j.findings.filter((f) => f.severity !== "info" || f.kind === "founder_decision" || f.kind === "market_crash" || f.kind === "exchange_outage");
+  const shownFindings = j.findings.filter((f) => f.severity !== "info" || f.kind === "founder_decision" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "agent_offline");
+  const sent = !!d.signature;
+  const memoLabel = sent ? "Memo written with the payment"
+    : d.settlement?.status === "dry_run" ? "Memo for this day (sample contract, never sent)"
+    : j.status === "open" ? "Memo, if the day closed now"
+    : "Memo that will go with the payment";
   return (
     <article className="cert">
       <div className="cert-in">
@@ -49,6 +54,7 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
                   <dd className="num">{pct(s.score)} of hours met</dd>
                 </div>
               ))}
+              {j.coverage && j.coverage.hours > 0 && (<><dt>Hours recorded</dt><dd className="num">{j.coverage.recorded} of {j.coverage.hours} contract hours</dd></>)}
               <dt>Daily fee</dt><dd className="num">{usd(j.dailyFeeUsd)}</dd>
               {j.graceHoursUsed > 0 && (<><dt>Grace used</dt><dd className="num">{j.graceHoursUsed} of {c.rules.graceHoursPerMonth} hours this month</dd></>)}
             </dl>
@@ -69,12 +75,12 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
               ))}
             </div>
             <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 18, display: "flex", flexDirection: "column", gap: 12 }}>
-              <div className="small">{j.status === "settled" || j.status === "ready" || j.status === "awaiting_founder" ? "Memo written with the payment" : "Memo, if the day closed now"}</div>
+              <div className="small">{memoLabel}</div>
               <span className="code">{d.memo}</span>
               {d.signature && (
                 <a className="link small" href={`https://explorer.solana.com/tx/${d.signature}?cluster=devnet`} target="_blank" rel="noreferrer">See the payment on Solana Explorer</a>
               )}
-              <VerifyHash canonical={d.canonical} expected={d.sha256} fileName={`earnest-${c.id}-${j.day}.json`} />
+              <VerifyHash canonical={d.canonical} expected={d.sha256} signature={d.signature} network={c.escrow.network} fileName={`earnest-${c.id}-${j.day}.json`} />
             </div>
           </div>
         </div>

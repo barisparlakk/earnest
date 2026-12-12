@@ -1,9 +1,9 @@
 import { judgeDay } from "./judge";
-import { buildEvidence, memoFor } from "./evidence";
+import { buildEvidence, memoFor, parseMemo, type EvidenceBundle } from "./evidence";
 import { addDays, dayOf } from "./util";
 import { lastDay } from "./fees";
 import type {
-  CallRecord, Contract, Day, DayJudgment, FounderDecision, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
+  CallRecord, Contract, Day, DayJudgment, FounderDecision, FrozenEvidence, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
 } from "./types";
 
 export interface LedgerInput {
@@ -15,6 +15,7 @@ export interface LedgerInput {
   founder: FounderDecision[];
   calls: CallRecord[];
   settlements: Settlement[];
+  evidence?: FrozenEvidence[];
   now: string;
 }
 
@@ -24,6 +25,11 @@ export interface LedgerDay {
   canonical: string;
   memo: string;
   settlement?: Settlement;
+  /**
+   * What the latest confirmed payment for the day was made on: its memo as sent, and the evidence saved
+   * before sending. `judgment`, `sha256` and `canonical` above are what the data says today; this is the record.
+   */
+  paid?: { memo: string; sha256: string; signature?: string; canonical?: string; judgment?: EvidenceBundle["judgment"] };
 }
 
 export interface Ledger {
@@ -56,7 +62,8 @@ export async function buildLedger(input: LedgerInput): Promise<Ledger> {
     const { sha256, canonical } = await buildEvidence(c, judgment, daySamples, input.events, input.trades);
     const settlement = latest(input.settlements.filter((s) => s.day === day && s.status !== "failed"));
     if (settlement && (settlement.status === "confirmed" || settlement.status === "dry_run")) judgment.status = "settled";
-    days.push({ judgment, sha256, canonical, memo: memoFor(c.id, day, judgment.dailyFeeUsd ? judgment.payUsd / judgment.dailyFeeUsd : judgment.score, sha256), settlement });
+    const memo = memoFor(c.id, day, judgment.dailyFeeUsd ? judgment.payUsd / judgment.dailyFeeUsd : judgment.score, sha256);
+    days.push({ judgment, sha256, canonical, memo, settlement, paid: paidRecord(settlement, input.evidence ?? []) });
   }
   const settled = days.filter((d) => d.judgment.status === "settled");
   return {
@@ -68,6 +75,25 @@ export async function buildLedger(input: LedgerInput): Promise<Ledger> {
       settledDays: settled.length,
     },
   };
+}
+
+function paidRecord(s: Settlement | undefined, evidence: FrozenEvidence[]): LedgerDay["paid"] {
+  if (!s || s.status !== "confirmed") return undefined;
+  const sha256 = parseMemo(s.memo)?.sha256 ?? s.evidenceSha256;
+  const frozen = evidence.find((e) => e.sha256 === sha256);
+  let judgment: EvidenceBundle["judgment"] | undefined;
+  try { judgment = frozen ? (JSON.parse(frozen.canonical) as EvidenceBundle).judgment : undefined; } catch { judgment = undefined; }
+  return { memo: s.memo, sha256, signature: s.signature, canonical: frozen?.canonical, judgment };
+}
+
+/**
+ * The day as it was paid, for showing: the saved judgment, hash and evidence behind the memo on chain.
+ * Days not paid yet, or paid before evidence was saved, are shown as computed now.
+ */
+export function asPaid(d: LedgerDay): LedgerDay {
+  const p = d.paid;
+  if (!p?.canonical || !p.judgment) return p ? { ...d, memo: p.memo } : d;
+  return { ...d, sha256: p.sha256, canonical: p.canonical, memo: p.memo, judgment: { ...p.judgment, status: d.judgment.status } };
 }
 
 function latest<T extends { at: string }>(xs: T[]): T | undefined {
