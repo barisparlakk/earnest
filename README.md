@@ -106,6 +106,8 @@ The web app runs on Vercel with the Supabase store. The agent keeps running on y
 
 Without the Supabase variables the deployed app still shows the sample contract, but it can't save anything.
 
+With Supabase, the setup page doesn't save new contracts unless `EARNEST_WEB_CONTRACTS=on`; it offers the file instead, to add with `pnpm earnest contract add`. The agent only pays contracts whose escrow was opened on its own machine with `pnpm earnest escrow open`, so a contract added from the site is recorded but never paid until then.
+
 ### Keys
 
 | Variable | Used for |
@@ -116,6 +118,7 @@ Without the Supabase variables the deployed app still shows the sample contract,
 | `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID` | Written by `voice setup` |
 | `SOLANA_RPC_URL` | Optional devnet RPC |
 | `EARNEST_DATA_DIR` | Optional data folder |
+| `EARNEST_WEB_CONTRACTS` | Optional. `on` lets the setup page save contracts to Supabase |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Optional shared store. Server only; leave empty to use `data/` |
 
 ## Limits
@@ -123,4 +126,6 @@ Without the Supabase variables the deployed app still shows the sample contract,
 - Everything that writes runs on Solana devnet with devnet USDC. Reads come from mainnet. No real money moves.
 - Exchange depth is the whole order book, not only the maker's orders. No public source splits it by firm, so exchange terms measure the outcome the team pays for.
 - Pool attribution needs pools where the sender of each liquidity event is known: PumpSwap and Meteora DAMM v2 today.
+- A maker's pool position is valued as full-range liquidity. Concentrated positions would need the position's price range, which the events don't carry.
+- A pool whose CoinGecko event history starts after the pool was created can't be attributed: adds made before that history began are missing.
 - The vault is one key held by the agent. A Squads multisig shared by team, maker and agent is next on the roadmap.
