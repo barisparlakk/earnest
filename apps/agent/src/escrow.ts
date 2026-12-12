@@ -76,3 +76,11 @@ export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "re
 }
 
 export const vaultExists = () => existsSync(VAULT_FILE);
+
+/** Contract ids whose terms this vault has written on chain. Such an id is never given to another contract. */
+export async function idsOnChain(): Promise<Set<string>> {
+  const history = await connection("devnet").getSignaturesForAddress(vault().publicKey, { limit: 1000 });
+  const ids = new Set<string>();
+  for (const t of history) for (const m of t.memo?.matchAll(/earnest:v1 (\S+) /g) ?? []) ids.add(m[1]);
+  return ids;
+}

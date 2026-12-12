@@ -178,7 +178,7 @@ async function main() {
     }
 
     case "standin": {
-      const c = sub === "--books" ? await createBookStandin(store, rest[0] ?? "") : await createStandin(store, sub);
+      const c = sub === "--books" ? await createBookStandin(store, rest[0] ?? "", rest[1]?.split(",")) : await createStandin(store, sub);
       console.log(`\nSaved ${c.id}: ${c.label}`);
       for (const p of c.venues.pools) {
         console.log(`  pool       ${p.address}`);
@@ -211,7 +211,7 @@ async function main() {
   pnpm earnest check [id]             one reading, printed, not saved
   pnpm earnest discover <mint>        pools for a token and their largest liquidity providers
   pnpm earnest standin [mint]         set up a stand-in contract on a real pool, until a client's arrives
-  pnpm earnest standin --books <id>   a stand-in judged on a listed token's exchange order books
+  pnpm earnest standin --books <id> [exchange,exchange]   a stand-in judged on a listed token's exchange order books
   pnpm earnest contract add <file>    add a contract saved from the web app
   pnpm earnest contract list
   pnpm earnest contract retire <id> <day> <reason>   stop a contract from that day on

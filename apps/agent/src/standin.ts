@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { addDays, dayOf, DEVNET_USDC, makerPosition, topProviders, type CexVenueKpi, type Contract, type LiquidityEvent } from "@earnest/core";
 import type { StoreBackend } from "@earnest/core/store";
 import { CoinGecko, num, type Ticker } from "./coingecko";
-import { initVault } from "./escrow";
+import { idsOnChain, initVault } from "./escrow";
 import { KEYS_DIR, log } from "./paths";
 import { takeSample } from "./recorder";
 
@@ -214,7 +214,7 @@ export async function createStandin(store: StoreBackend, mintArg?: string): Prom
  * least `depthShare` of today's thinner side, spread at most `spreadSlack` times today's. Exchanges CoinGecko rates
  * green come first, then the deepest books, so reported volume alone never picks a venue.
  */
-async function bookTerms(cg: CoinGecko, coingeckoId: string, depthShare: number, spreadSlack: number): Promise<CexVenueKpi[]> {
+async function bookTerms(cg: CoinGecko, coingeckoId: string, depthShare: number, spreadSlack: number, only?: string[]): Promise<CexVenueKpi[]> {
   const { tickers } = await cg.get<{ tickers: Ticker[] }>(`/coins/${coingeckoId}/tickers`, { depth: true, order: "volume_desc" });
   const best = new Map<string, { t: Ticker; depth: number; spread: number }>();
   for (const t of tickers) {
@@ -222,7 +222,7 @@ async function bookTerms(cg: CoinGecko, coingeckoId: string, depthShare: number,
     const up = num(t.cost_to_move_up_usd);
     const down = num(t.cost_to_move_down_usd);
     const spread = num(t.bid_ask_spread_percentage);
-    if (!id || best.has(id) || t.is_stale || t.is_anomaly || up === null || down === null || spread === null) continue;
+    if (!id || best.has(id) || (only && !only.includes(id)) || t.is_stale || t.is_anomaly || up === null || down === null || spread === null) continue;
     // A book under $1,000 either side is a listing, not a market: no term worth writing comes from it.
     if (!/USD/i.test(t.target) || Math.min(up, down) < 1000) continue;
     best.set(id, { t, depth: Math.min(up, down), spread });
@@ -246,8 +246,9 @@ function standinPayee(): Keypair {
   return kp;
 }
 
+/** The first free id: not in the store, and never written on chain, so a removed contract's id isn't reused. */
 async function nextId(store: StoreBackend): Promise<string> {
-  const taken = new Set((await store.listContracts()).map((c) => c.id));
+  const taken = new Set([...(await store.listContracts()).map((c) => c.id), ...(await idsOnChain())]);
   let n = 2;
   while (taken.has(`EAR-${String(n).padStart(4, "0")}`)) n++;
   return `EAR-${String(n).padStart(4, "0")}`;
@@ -256,9 +257,11 @@ async function nextId(store: StoreBackend): Promise<string> {
 /**
  * A stand-in judged on exchange order books alone, for a Solana token listed on exchanges but with no pool where
  * liquidity can be traced to wallets. A real maker would be judged on the same books; here the books stand in for
- * one. Terms are set close to what the books show now, so a thin or wide hour is a breach.
+ * one. Terms come from the thinnest and widest the books showed over a few minutes, so an hour thinner or wider
+ * than the book usually is counts as a breach.
  */
-export async function createBookStandin(store: StoreBackend, coingeckoId: string): Promise<Contract> {
+/** `exchanges` picks the venues by CoinGecko exchange id (for example gdax,bybit_spot) instead of trust and depth. */
+export async function createBookStandin(store: StoreBackend, coingeckoId: string, exchanges?: string[]): Promise<Contract> {
   if (!coingeckoId) throw new Error("Usage: pnpm earnest standin --books <coingecko coin id>");
   const cg = new CoinGecko();
   const { kp: vaultKp } = initVault();
@@ -267,8 +270,29 @@ export async function createBookStandin(store: StoreBackend, coingeckoId: string
   });
   const mint = coin.platforms?.solana;
   if (!mint) throw new Error(`${coin.name} has no Solana token on CoinGecko.`);
-  const cex = await bookTerms(cg, coin.id, 0.85, 1.3);
+  const cex = await bookTerms(cg, coin.id, 0.85, 1.3, exchanges);
   if (cex.length < 2) throw new Error(`${coin.name} needs two USD-quoted exchanges with a depth reading on CoinGecko; it has ${cex.length}.`);
+  // One reading of a book can catch it at its deepest. Read it a few more times and set the terms from the
+  // thinnest and widest it showed, so the contract asks for what the book usually holds, not its best moment.
+  const worst = new Map(cex.map((v) => [v.exchangeId, { depth: Infinity, spread: 0 }]));
+  for (let i = 0; i < 5; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 75_000));
+    const { tickers } = await cg.tickers(coin.id, cex.map((v) => v.exchangeId));
+    for (const v of cex) {
+      const t = tickers.find((x) => x.market?.identifier === v.exchangeId && x.target === v.target);
+      const up = num(t?.cost_to_move_up_usd), down = num(t?.cost_to_move_down_usd), spread = num(t?.bid_ask_spread_percentage);
+      if (up === null || down === null || spread === null) continue;
+      const w = worst.get(v.exchangeId)!;
+      w.depth = Math.min(w.depth, up, down);
+      w.spread = Math.max(w.spread, spread);
+    }
+    log(`book reading ${i + 1} of 5: ${cex.map((v) => `${v.exchangeName} thinnest so far $${Math.round(worst.get(v.exchangeId)!.depth).toLocaleString("en-US")}, widest ${worst.get(v.exchangeId)!.spread.toFixed(2)}%`).join("; ")}`);
+  }
+  for (const v of cex) {
+    const w = worst.get(v.exchangeId)!;
+    if (Number.isFinite(w.depth)) v.minDepthUsd = roundDown(w.depth * 0.9);
+    if (w.spread > 0) v.maxSpreadPct = Math.max(0.3, Math.ceil(w.spread * 1.2 * 10) / 10);
+  }
   const symbol = coin.symbol.toUpperCase();
   const today = dayOf(new Date().toISOString());
   const c: Contract = {
