@@ -14,7 +14,7 @@ export function SiteFooter() {
             Escrow for market-making retainers. Paid by the hour, on evidence anyone can check.
           </p>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 15 }}>
+        <div className="footnav" style={{ display: "flex", flexDirection: "column", fontSize: 15 }}>
           <Link href="/app">Open the app</Link>
           <Link href="/app/new">Set up a contract</Link>
           <Link href="/makers">For market makers</Link>
