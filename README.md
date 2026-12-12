@@ -32,6 +32,40 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 | Tokenomist market-maker depth leaderboard | Ranks makers by depth across tokens | Analytics only. Earnest holds one contract's fee and releases it against that contract's terms |
 | The maker's monthly report | Written by the party being paid | Readings at random times from a third party, hashed and on chain |
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Landing page with a day seal](docs/screenshots/landing.png) | ![Live stand-in contract: today's seal and hour ledger](docs/screenshots/live-overview.png) |
+| The landing page. Each day's seal is drawn from that day's evidence hash. | The live stand-in contract, read from CoinGecko every few minutes. |
+| ![Daily statement with breaches and rulings](docs/screenshots/daily-statement.png) | ![Voice calls to the maker and the founder](docs/screenshots/voice-calls.png) |
+| A daily statement: hour by hour, the rulings, and the memo written with the payment. | Voice calls: the agent asks the maker about a breach, and the founder before holding money back. |
+
+## How CoinGecko API is used
+
+CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and hashes the raw responses behind each reading into that reading's `rawDigest`, so a statement can be traced back to the API answers it was built from.
+
+| What Earnest needs | Endpoint | Where |
+|---|---|---|
+| The maker's own liquidity in the team's pool: every add and remove, with the wallet that sent it, summed into a position | `/onchain/networks/solana/pools/{pool}/liquidity_events` | Every reading, `syncEvents` in `recorder.ts` |
+| The pool's reserves and prices, to value that position | `/onchain/networks/solana/pools/{pool}` | Every reading |
+| Spread and the cost to move the price 2% each way, per exchange | `/coins/{id}/tickers` with `depth=true` | Every reading, for exchange terms |
+| SOL, BTC and the token's one-hour moves, to tell a market-wide crash from a maker failure | `/coins/markets` | Every reading |
+| The maker's sales of the token, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes |
+| A live stand-in contract before a client's pool arrives: Solana pools with real depth, then the most active large liquidity provider | `/onchain/pools/megafilter`, `/onchain/networks/solana/dexes`, `/onchain/networks/solana/tokens/{mint}/pools`, `/coins/solana/contract/{mint}` | `pnpm earnest standin` |
+
+Readings are taken every 2 to 9 minutes at random, so liquidity that appears only for a scheduled snapshot doesn't count. Exchange outages are checked the same way: when a maker blames one on a call, the agent looks at whether that exchange's CoinGecko tickers stayed fresh in the window.
+
+Wherever the app shows CoinGecko data it credits CoinGecko with its logo, linked to the API. The sample contract's numbers are generated, so it says that live contracts read theirs from CoinGecko instead.
+
+## How Solana is used
+
+- **Escrow vault.** The month's fee sits in USDC in a vault on Solana devnet. The agent holds the vault key (`apps/agent/src/escrow.ts`).
+- **Terms on chain.** When a contract opens, `pnpm earnest escrow open` writes the sha256 of its terms in a memo (`earnest:v1 EAR-0002 terms sha256=…`). Neither side can change the terms quietly afterwards. The terms page links the transaction.
+- **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8789bps sha256=…`). The payment and its evidence can't be separated. The payouts page links every transaction on the explorer.
+- **Held money.** What wasn't earned stays in the vault. The founder can release it later in a top-up transaction, and the rest goes back to the team when the term ends.
+- **Solana market data.** The pools are Solana DEX pools (PumpSwap and Meteora DAMM v2), read from mainnet through CoinGecko. All writes go to devnet; no real money moves.
+
 ## What's in the repo
 
 ```
