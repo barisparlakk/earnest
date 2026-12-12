@@ -2,7 +2,7 @@
  * The CoinGecko reads Earnest makes. Every response is kept raw so a sample can carry a
  * digest of exactly what the API said.
  */
-export interface RawCall { path: string; at: string; body: unknown }
+export interface RawCall { path: string; params: Record<string, string>; at: string; body: unknown }
 
 export class CoinGecko {
   readonly base: string;
@@ -36,7 +36,7 @@ export class CoinGecko {
         throw new Error(`CoinGecko ${r.status} on ${path}: ${text.slice(0, 300)}`);
       }
       const body = (await r.json()) as T;
-      this.calls.push({ path: `${path}${q.size ? `?${q}` : ""}`, at: new Date().toISOString(), body });
+      this.calls.push({ path, params: Object.fromEntries(q), at: new Date().toISOString(), body });
       return body;
     }
   }

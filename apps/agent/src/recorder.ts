@@ -1,6 +1,6 @@
-import { canonicalJson, changeOver, makerPosition, sha256Hex, type CexReading, type Contract, type LiquidityEvent, type PoolReading, type Sample, type WalletTrade } from "@earnest/core";
+import { canonicalJson, changeOver, makerPosition, sha256Hex, type CexReading, type Contract, type LiquidityEvent, type PoolReading, type RawCall, type RawRecord, type Sample, type WalletTrade } from "@earnest/core";
 import type { StoreBackend } from "@earnest/core/store";
-import { CoinGecko, num } from "./coingecko";
+import { CoinGecko, num, type RawCall as Call, type Ticker } from "./coingecko";
 import { log } from "./paths";
 
 const NET = "solana";
@@ -45,9 +45,9 @@ export async function syncEvents(cg: CoinGecko, store: StoreBackend, c: Contract
   return have;
 }
 
-/** Trades in the contract token from the maker's wallets over the last 7 days, to check loan sales. */
+/** Trades in the contract token from the maker's wallets over the last 7 days: checked against a loan, and shown on the statement either way. */
 export async function syncTrades(cg: CoinGecko, store: StoreBackend, c: Contract): Promise<void> {
-  if (!c.loan || !c.token.mint) return;
+  if (!c.maker.wallets.length || !c.token.mint) return;
   const have = await store.read<WalletTrade>(c.id, "trades");
   const byId = new Map(have.map((t) => [t.id, t]));
   for (const w of c.maker.wallets) {
@@ -72,8 +72,37 @@ export async function syncTrades(cg: CoinGecko, store: StoreBackend, c: Contract
   if (byId.size !== have.length) await store.rewrite(c.id, "trades", [...byId.values()].sort((a, b) => a.t.localeCompare(b.t)));
 }
 
+/**
+ * What a reading used from each CoinGecko answer, nothing else: the tickers of the contract's exchanges, the pool's
+ * attributes, the market rows asked for, the price points. Trimmed this way the stored record stays small enough to keep
+ * for every reading, and still holds every number the reading was built from.
+ */
+export function trimCall(call: Call, c: Contract): RawCall {
+  const { path, params } = call;
+  const body = call.body as Record<string, unknown> | unknown[] | null;
+  let kept: unknown = body;
+  if (/^\/coins\/[^/]+\/tickers$/.test(path)) {
+    const venues = new Set(c.venues.cex.map((v) => v.exchangeId));
+    const tickers = ((body as { tickers?: Ticker[] } | null)?.tickers ?? []).filter((k) => venues.has(k.market?.identifier));
+    kept = { tickers };
+  } else if (/^\/onchain\/networks\/[^/]+\/pools\/[^/]+$/.test(path)) {
+    kept = (body as { data?: { attributes?: unknown } } | null)?.data?.attributes ?? null;
+  } else if (path === "/coins/markets") {
+    const asked = new Set((params.ids ?? "").split(",").filter(Boolean));
+    kept = (Array.isArray(body) ? body : []).filter((r) => asked.has((r as { id?: string }).id ?? ""));
+  } else if (/^\/coins\/[^/]+\/market_chart\/range$/.test(path)) {
+    kept = { prices: (body as { prices?: unknown } | null)?.prices ?? [] };
+  }
+  return { path, params, body: kept };
+}
+
 /** One reading of everything the contract measures, at this moment. */
 export async function takeSample(cg: CoinGecko, c: Contract, events: LiquidityEvent[]): Promise<Sample> {
+  return (await takeReading(cg, c, events)).sample;
+}
+
+/** A reading, and the trimmed CoinGecko answers it came from. The sample's rawDigest is the hash of raw.calls. */
+export async function takeReading(cg: CoinGecko, c: Contract, events: LiquidityEvent[]): Promise<{ sample: Sample; raw: RawRecord }> {
   const t = new Date().toISOString();
   const start = cg.calls.length;
 
@@ -120,15 +149,20 @@ export async function takeSample(cg: CoinGecko, c: Contract, events: LiquidityEv
   }));
   const ch = (id: string, measured: number | null | undefined) => measured ?? listed(id);
 
-  const rawDigest = await sha256Hex(canonicalJson(cg.calls.slice(start)));
-  cg.calls.splice(0, cg.calls.length); // keep memory flat; the digest is what matters
+  const calls = cg.calls.slice(start).map((k) => trimCall(k, c));
+  const rawDigest = await sha256Hex(canonicalJson(calls));
+  cg.calls.splice(0, cg.calls.length); // keep memory flat; the trimmed calls travel with the reading
+  const id = `${c.id}:${t}`;
   return {
-    id: `${c.id}:${t}`, contractId: c.id, t, cex, pools,
-    market: {
-      solChange1hPct: ch("solana", solH), btcChange1hPct: ch("bitcoin", btcH),
-      tokenChange1hPct: c.token.coingeckoId ? ch(c.token.coingeckoId, tokenH) : null,
+    sample: {
+      id, contractId: c.id, t, cex, pools,
+      market: {
+        solChange1hPct: ch("solana", solH), btcChange1hPct: ch("bitcoin", btcH),
+        tokenChange1hPct: c.token.coingeckoId ? ch(c.token.coingeckoId, tokenH) : null,
+      },
+      source: "live", rawDigest,
     },
-    source: "live", rawDigest,
+    raw: { id, contractId: c.id, t, calls },
   };
 }
 

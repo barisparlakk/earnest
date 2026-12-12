@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
-import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
+import { describe, syncEvents, syncTrades, takeReading, takeSample } from "./recorder";
 import { balances, initVault, paidOnChain, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
@@ -39,9 +39,12 @@ async function run(args: string[]) {
     for (const c of contracts) {
       try {
         const events = await syncEvents(cg, store, c);
-        if (Date.now() - lastTrades > 30 * 60_000) await syncTrades(cg, store, c);
-        const s = await takeSample(cg, c, events);
+        // Trades are shown for every contract with maker wallets, so a trade read that fails must not cost the reading.
+        if (Date.now() - lastTrades > 30 * 60_000) await syncTrades(cg, store, c).catch((e: Error) => log(`${c.id}: trades not synced: ${e.message}`));
+        const { sample: s, raw } = await takeReading(cg, c, events);
         await store.append(c.id, "samples", s);
+        // The raw answers are for anyone checking the reading later. Losing one must not cost the reading itself.
+        await store.append(c.id, "raw", raw).catch((e: Error) => log(`${c.id}: could not store the raw CoinGecko responses: ${e.message}`));
         log(`${c.id} ${describe(c, s)}`);
       } catch (e) { log(`${c.id}: reading failed: ${(e as Error).message}`); }
     }
