@@ -83,7 +83,7 @@ export function FounderSign({ contractId, day, dayLabel, payUsd, heldUsd, feeUsd
           <legend style={{ fontWeight: 540, fontSize: 15, padding: 0, marginBottom: 6 }}>Your decision</legend>
           {choices.map((c) => (
             <label key={c.v} style={row}>
-              <input type="radio" name={`choice-${day}`} checked={choice === c.v} onChange={() => setChoice(c.v)} style={{ width: 20, height: 20, accentColor: "var(--ink)" }} />
+              <input type="radio" name={`choice-${day}`} checked={choice === c.v} onChange={() => setChoice(c.v)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--ink)" }} />
               <span>{c.label}</span>
             </label>
           ))}
