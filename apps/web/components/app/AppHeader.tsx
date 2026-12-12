@@ -20,7 +20,7 @@ export function AppHeader({ contractId, sample, standin, tab }: { contractId: st
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           {sample && <span className="small badge" title="Sample contract, preview data"><span className="long">Sample contract, preview data</span><span className="short">Sample, preview data</span></span>}
-          {standin && !sample && <span className="small badge" title="Stand-in contract, live data. A real token and pool. Its most active large liquidity provider stands in for the maker until a client's pool and wallets arrive."><span className="long">Stand-in contract, live data</span><span className="short">Stand-in, live data</span></span>}
+          {standin && !sample && <span className="small badge" title="Stand-in contract, live data. A real token, read live from CoinGecko, stands in for a client until a client's pool and wallets arrive."><span className="long">Stand-in contract, live data</span><span className="short">Stand-in, live data</span></span>}
           <Link href="/app/new" className="btn btn-line" style={{ minHeight: 38, padding: "0 14px", fontSize: 14.5, whiteSpace: "nowrap" }}>New contract</Link>
         </div>
       </div>
