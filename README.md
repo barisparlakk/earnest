@@ -19,7 +19,7 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
 
 ## Where the AI is
 
-Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. Two parts, on purpose:
+Earnest runs on its own: it reads, judges and pays every day without anyone starting it, and sets up a call when something is off. The agent runs as a scheduled [GitHub Actions workflow](.github/workflows/agent.yml), so its runs and logs are public. Two parts, on purpose:
 
 - **The judgment is code, not a model.** Whether an hour was met, whether a market-wide drop or an exchange outage excuses it, and how much a day pays are computed from CoinGecko readings by the same functions in the agent and the web app (`packages/core`). The same evidence always gives the same pay, and anyone can rerun it; the statement's hash check runs in your browser.
 - **The conversation is a model.** When a breach lasts two hours, Earnest sets up a call with the maker. An ElevenLabs voice agent, started from the Calls page in the browser for now, says it's an AI, gives the numbers and asks what happened. It sorts the answer into a category (exchange outage, market move, maintenance, mistake) and hands it to the code, which checks it against the readings: an outage claim holds only if that exchange's CoinGecko tickers went stale in the window. A second agent asks the founder before more than the agreed share of a day is held back.
@@ -152,7 +152,7 @@ With either variable empty, the agent and the web app go back to `data/`. Supaba
 
 ### Deploying the web app (Vercel)
 
-The web app runs on Vercel with the Supabase store. The agent keeps running on your own machine and writes to the same database.
+The web app runs on Vercel with the Supabase store. The agent writes to the same database, from your own machine or from GitHub Actions (below).
 
 1. Import the repo in Vercel. Root directory `apps/web`, framework Next.js, install command `pnpm install` (it installs the whole monorepo from the root).
 2. Set these environment variables: `ELEVENLABS_API_KEY`, `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
@@ -161,6 +161,16 @@ The web app runs on Vercel with the Supabase store. The agent keeps running on y
 Without the Supabase variables the deployed app still shows the sample contract, but it can't save anything.
 
 With Supabase, the setup page doesn't save new contracts unless `EARNEST_WEB_CONTRACTS=on`; it offers the file instead, to add with `pnpm earnest contract add`. The agent only pays contracts whose escrow was opened on its own machine with `pnpm earnest escrow open`, so a contract added from the site is recorded but never paid until then.
+
+### Running the agent on GitHub Actions
+
+[`.github/workflows/agent.yml`](.github/workflows/agent.yml) runs `pnpm earnest run --for 330`: the same loop as `pnpm agent`, stopping after five and a half hours. The schedule keeps one run queued behind the current one, so the next run starts as soon as the last stops. Public repositories get these minutes free.
+
+1. Set the store up on Supabase first: a run has no disk that lasts.
+2. Add these repository secrets: `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VAULT_KEY` (the contents of `keys/vault.json`) and optionally `SOLANA_RPC_URL`. With the GitHub CLI: `gh secret set VAULT_KEY < keys/vault.json`.
+3. Stop any agent running elsewhere, then start the workflow from the Actions tab or with `gh workflow run agent.yml`.
+
+Before each payment the agent reads the vault's history on chain and looks for that day's memo. If the payment is already there, from a run that stopped before recording it, the agent records that transaction and doesn't pay again. It also refuses to pay a contract whose vault address isn't the key it was given.
 
 ### Keys
 

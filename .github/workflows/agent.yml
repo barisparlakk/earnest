@@ -1,0 +1,50 @@
+name: Agent
+
+# The always-on agent: readings every 2 to 9 minutes at random, trade history every 30 minutes,
+# and the day's USDC payment on devnet once a day closes. Each run lasts five and a half hours;
+# the schedule keeps one run queued behind it, so the next one starts as soon as it stops.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: earnest-agent
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The devnet vault key. It only exists for the length of the run, readable by the runner alone.
+      # The agent refuses to pay a contract whose vault address doesn't match this key.
+      - name: Vault key
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          if [ -z "$VAULT_KEY" ]; then echo "The VAULT_KEY secret is missing."; exit 1; fi
+          umask 077
+          mkdir -p keys
+          printf '%s' "$VAULT_KEY" > keys/vault.json
+      - name: Run the agent
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+        run: pnpm earnest run --for 330
+      - name: Remove the vault key
+        if: always()
+        run: rm -f keys/vault.json

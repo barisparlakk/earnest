@@ -22,12 +22,17 @@ async function pick(id?: string): Promise<Contract> {
   return c;
 }
 
-async function run() {
+/** `run` keeps going; `run --for <minutes>` stops after that long, so a scheduled job can hand over to the next one. */
+async function run(args: string[]) {
+  const i = args.indexOf("--for");
+  const minutes = i >= 0 ? Number(args[i + 1]) : Infinity;
+  if (!(minutes > 0)) throw new Error("Usage: pnpm earnest run [--for <minutes>]");
+  const until = Date.now() + minutes * 60_000;
   const cg = new CoinGecko();
-  log(`Earnest agent. Data in ${where}. Readings every 2 to 9 minutes, at random.`);
+  log(`Earnest agent. Data in ${where}. Readings every 2 to 9 minutes, at random${Number.isFinite(minutes) ? `, for ${minutes} minutes` : ""}.`);
   let lastTrades = 0;
   let lastSettle = 0;
-  for (;;) {
+  while (Date.now() < until) {
     const contracts = (await live()).filter((c) => inTerm(c, dayOf(new Date().toISOString())));
     if (!contracts.length) log("No contract in term yet. Waiting.");
     for (const c of contracts) {
@@ -47,14 +52,16 @@ async function run() {
       for (const c of contracts.filter((x) => x.escrow.termsTx)) await settleDue(store, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
     }
     const wait = 120 + Math.random() * 420;
+    if (Date.now() + wait * 1000 >= until) break;
     log(`next reading in ${Math.round(wait / 60 * 10) / 10} min`);
     await sleep(wait * 1000);
   }
+  log("Time is up. The next run takes over.");
 }
 
 async function main() {
   switch (cmd) {
-    case "run": return run();
+    case "run": return run([sub, ...rest].filter(Boolean));
 
     case "check": {
       const c = await pick(sub);
