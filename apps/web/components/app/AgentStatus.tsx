@@ -24,7 +24,8 @@ function currentRun(runs: AgentRun[]) {
 
 function nextRun(runs: AgentRun[]) {
   const queued = runs.find((r) => r.status !== "in_progress" && r.status !== "completed");
-  return queued ? "The next run is queued." : "No next run is queued yet. The schedule starts one within two hours.";
+  if (queued) return "The next run is queued.";
+  return runs.some((r) => r.status === "in_progress") ? "The current run queues the next one when it ends." : "No run is queued.";
 }
 
 /** Whether the agent is running on its own, from its latest reading and its latest GitHub runs. */

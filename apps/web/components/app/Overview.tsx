@@ -73,7 +73,7 @@ export function Overview({ v }: { v: View }) {
               <p>
                 Each square is one hour for one term on one venue. <Swatch s="met" /> Filled means the term was met. <Swatch s="missed" /> Red means it was missed. <Swatch s="excused" /> Hatched means the hour is excused, because the whole market dropped or the exchange had an outage. <Swatch s="nodata" /> Outlined means there is no reading, or the contract hadn&rsquo;t opened yet.
               </p>
-              <p>The seal is drawn from the day&rsquo;s evidence hash, so a changed record gives a different seal. A day pays its fee times the share of hours met.</p>
+              <p>The seal is drawn from the day&rsquo;s evidence hash, so a changed record gives a different seal. A day pays its fee times the share of hours met, weighted by term.</p>
             </details>
             <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
           </section>
