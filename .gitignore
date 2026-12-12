@@ -8,6 +8,4 @@ data/
 keys/
 *.log
 .DS_Store
-AGENTS.md
-CLAUDE.md
 *.tsbuildinfo
