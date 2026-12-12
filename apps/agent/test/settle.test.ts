@@ -93,6 +93,24 @@ describe("settleDue", () => {
     expect(day.judgment.coverage).toEqual({ hours: 24, recorded: 6 });
   });
 
+  it("tops up a paid day only after a founder decision made after the payment", async () => {
+    const { c, paid } = chain();
+    await settleDue(store, contract, { chain: c, now: NOW });
+    const first = paid.length;
+    // A recomputed pay that's higher, with no new founder decision, moves nothing.
+    const data = (await store.load(contract.id))!;
+    const held = (await buildLedger({ ...data, now: NOW })).days.find((d) => d.judgment.heldUsd > 0)!;
+    const lowered = (data.settlements as Settlement[]).filter((s) => s.day === held.judgment.day).map((s) => ({ ...s, at: "2026-12-12T23:59:59Z", payUsd: s.payUsd - 50 }));
+    await store.append(contract.id, "settlements", lowered);
+    await settleDue(store, contract, { chain: c, now: NOW });
+    expect(paid.length).toBe(first);
+    // The founder releases the rest afterwards: one top-up.
+    await store.append(contract.id, "founder", { id: "fd-late", contractId: contract.id, day: held.judgment.day, at: "2026-12-13T00:10:00Z", choice: "release_full", statement: "Release it." });
+    await settleDue(store, contract, { chain: c, now: NOW });
+    expect(paid.length).toBe(first + 1);
+    expect(paid.at(-1)).toContain(` ${held.judgment.day} pay=10000bps`);
+  });
+
   it("refuses to pay with a vault key that isn't the contract's", async () => {
     const { c, paid } = chain({ vaultAddress: () => "SomeoneElse" });
     expect(await settleDue(store, contract, { chain: c, now: NOW })).toEqual([]);

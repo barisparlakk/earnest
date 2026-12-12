@@ -51,7 +51,9 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
     } else {
       // Already paid. Only the founder releasing held money afterwards moves more.
       const more = usdToUnits(c, j.payUsd) - usdToUnits(c, prior.payUsd);
-      if (more <= 0n || j.needsFounder && !j.founder) continue;
+      // A founder decision made after that payment is the only thing that releases more. A change in code or
+      // data that would raise a paid day's pay on its own never moves money.
+      if (more <= 0n || !j.founder || j.founder.at <= prior.at) continue;
       kind = "release";
       units = more;
     }
