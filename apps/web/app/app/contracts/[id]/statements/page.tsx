@@ -21,7 +21,7 @@ export default async function Statements({ params }: { params: Promise<{ id: str
         <ContractTitle c={v.contract} />
         <TableScroll label="Statements, one row per day">
           <table className="plain">
-            <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Pay</th><th>Held</th><th>Breaches</th><th>State</th></tr></thead>
+            <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Pay</th><th>Held</th><th>Breaches</th><th>Hours recorded</th><th>State</th></tr></thead>
             <tbody>
               {[...v.days].reverse().map((d) => {
                 const j = d.judgment;
@@ -33,6 +33,7 @@ export default async function Statements({ params }: { params: Promise<{ id: str
                     <td className="num">{usd(j.payUsd)}</td>
                     <td className="num" style={{ color: j.heldUsd > 0 ? "var(--stamp)" : undefined }}>{usd(j.heldUsd)}</td>
                     <td className="num">{j.breaches.length || "None"}</td>
+                    <td className="num">{j.coverage ? `${j.coverage.recorded} of ${j.coverage.hours}` : "\u2013"}</td>
                     <td>{d.settlement?.status === "dry_run" ? "Dry run, not sent" : WORD[j.status]}</td>
                   </tr>
                 );
