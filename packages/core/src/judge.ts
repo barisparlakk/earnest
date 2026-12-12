@@ -363,7 +363,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       title: founder.choice === "approve_hold" ? `${c.team.founderName} approved the hold`
         : founder.choice === "release_full" ? `${c.team.founderName} released the full day`
         : `${c.team.founderName} released ${founder.releasePct}%`,
-      detail: founder.statement,
+      detail: founder.signer ? `${founder.statement} Signed by wallet ${founder.signer.slice(0, 4)}…${founder.signer.slice(-4)}.` : founder.statement,
       evidence: { callId: founder.callId },
     });
   }

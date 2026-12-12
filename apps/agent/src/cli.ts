@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
+import { base58Decode, buildLedger, canonicalJson, contractTerms, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
@@ -118,6 +118,16 @@ async function main() {
         if (from <= c.term.start) throw new Error(`${c.id} starts on ${c.term.start}; retire it from a later day.`);
         await store.saveContract({ ...c, retired: { from, reason: why.join(" ") } });
         log(`${c.id} retired from ${from}. Days before it are still settled.`);
+      } else if (sub === "founder-wallet") {
+        // The wallet whose signature lets the founder rule on a held day on the web app, live contracts included.
+        const [id, address] = rest;
+        if (!id || !address) throw new Error("Usage: pnpm earnest contract founder-wallet <id> <address>");
+        let ok = false;
+        try { ok = base58Decode(address).length === 32; } catch { /* not base58 */ }
+        if (!ok) throw new Error(`${address} isn't a Solana address (32 bytes, base58).`);
+        const c = await pick(id);
+        await store.saveContract({ ...c, team: { ...c.team, founderWallet: address } });
+        log(`${c.id}: ${c.team.founderName}'s decisions are now accepted when signed by ${address}.`);
       } else {
         for (const c of await store.listContracts()) console.log(`${c.id}  ${c.token.symbol} with ${c.maker.name}  ${c.term.start} to ${c.term.end}${c.retired ? `, retired from ${c.retired.from}` : ""}`);
       }
@@ -246,6 +256,7 @@ async function main() {
   pnpm earnest contract add <file>    add a contract saved from the web app
   pnpm earnest contract list
   pnpm earnest contract retire <id> <day> <reason>   stop a contract from that day on
+  pnpm earnest contract founder-wallet <id> <address>   the wallet whose signature counts as the founder's decision
   pnpm earnest escrow init            make the devnet vault key
   pnpm earnest escrow status [id]     vault SOL and USDC
   pnpm earnest escrow open [id]       write the contract's terms hash on chain

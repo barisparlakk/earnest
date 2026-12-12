@@ -38,7 +38,7 @@ export interface Contract {
   retired?: { from: Day; reason: string };
   createdAt: Iso;
   token: { symbol: string; name: string; mint: string; coingeckoId?: string; decimals?: number; imageUrl?: string };
-  team: { name: string; founderName: string; refundWallet?: string };
+  team: { name: string; founderName: string; refundWallet?: string; founderWallet?: string };
   maker: { name: string; deskContact: string; wallets: string[]; payoutWallet: string };
   term: { start: Day; end: Day; monthlyFeeUsd: number };
   venues: { cex: CexVenueKpi[]; pools: PoolKpi[] };
@@ -217,6 +217,10 @@ export interface FounderDecision {
   releasePct?: number;
   statement: string;
   callId?: string;
+  /** Set when the founder signed the decision with a wallet: the address, the ed25519 signature (base64) and the exact text signed. */
+  signer?: string;
+  signature?: string;
+  message?: string;
 }
 
 export interface ComponentScore {

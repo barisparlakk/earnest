@@ -5,6 +5,7 @@ import { ContractTitle } from "@/components/app/ContractTitle";
 import { Statement } from "@/components/Statement";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { Transcript } from "@/components/app/Transcript";
+import { FounderSign } from "@/components/app/FounderSign";
 import { fmtDay, viewOr404 } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,9 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
   const next = v.days[i + 1];
   const base = `/app/contracts/${v.contract.id}`;
   const calls = v.calls.filter((c) => c.day === day);
+  const j = d.judgment;
+  // A live contract takes a signed decision only from its founder's wallet, so without one there is nothing to sign with.
+  const canSign = j.status !== "open" && (j.status === "awaiting_founder" || j.heldUsd > 0) && (v.source === "preview" || !!v.contract.team.founderWallet);
   return (
     <>
       <AppHeader contractId={v.contract.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="statements" />
@@ -30,6 +34,13 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
           </nav>
         </ContractTitle>
         <Statement c={v.contract} d={d} />
+        {canSign && (
+          <FounderSign
+            contractId={v.contract.id} day={day} dayLabel={fmtDay(day, { day: "numeric", month: "long" })}
+            payUsd={j.payUsd} heldUsd={j.heldUsd} feeUsd={j.dailyFeeUsd}
+            founderWallet={v.source === "preview" ? undefined : v.contract.team.founderWallet} founderName={v.contract.team.founderName}
+          />
+        )}
         <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
         {calls.length > 0 && (
           <section style={{ marginTop: 56 }}>

@@ -4,6 +4,7 @@ import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { CallConsole, type CallSetup } from "@/components/app/CallConsole";
 import { Transcript } from "@/components/app/Transcript";
+import { FounderSign } from "@/components/app/FounderSign";
 import { fmtDay, viewOr404, pct, usd, type View } from "@/lib/data";
 import { canWrite } from "@/lib/write";
 
@@ -61,6 +62,8 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
   const c = v.contract;
   const s = setups(v);
   const writable = canWrite(v);
+  const toSign = [...v.days].reverse().find((d) => d.judgment.status === "awaiting_founder") ?? [...v.days].reverse().find((d) => d.judgment.heldUsd > 0 && d.judgment.status !== "open");
+  const canSign = !!toSign && (v.source === "preview" || !!c.team.founderWallet);
   const sampleCalls = `/app/contracts/${sampleContract().id}/calls`;
   return (
     <>
@@ -77,6 +80,16 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
             </p>
           )}
         </section>
+        {canSign && toSign && (
+          <section style={{ marginTop: 40 }}>
+            <p className="small" style={{ maxWidth: 640, margin: 0 }}>Or decide in writing, signed with your wallet. No call needed.</p>
+            <FounderSign
+              contractId={c.id} day={toSign.judgment.day} dayLabel={fmtDay(toSign.judgment.day, { day: "numeric", month: "long" })}
+              payUsd={toSign.judgment.payUsd} heldUsd={toSign.judgment.heldUsd} feeUsd={toSign.judgment.dailyFeeUsd}
+              founderWallet={v.source === "preview" ? undefined : c.team.founderWallet} founderName={c.team.founderName}
+            />
+          </section>
+        )}
         <section style={{ marginTop: 64 }}>
           <h2 className="h3" style={{ fontSize: 24, fontWeight: 440, marginBottom: 18 }}>Every call so far</h2>
           {v.calls.length === 0 && <p className="small">No calls yet.</p>}
