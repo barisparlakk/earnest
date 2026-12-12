@@ -63,12 +63,44 @@ const TOOLS = [
   },
 ];
 
-async function call<T>(path: string, body: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown): Promise<T> {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) throw new Error("ELEVENLABS_API_KEY is missing. Put it in the .env file at the repo root.");
-  const r = await fetch(`${API}${path}`, { method: "POST", headers: { "xi-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(`${API}${path}`, body === undefined
+    ? { headers: { "xi-api-key": key } }
+    : { method: "POST", headers: { "xi-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`ElevenLabs ${r.status} on ${path}: ${(await r.text()).slice(0, 400)}`);
   return r.json() as Promise<T>;
+}
+
+type AgentInfo = {
+  agent_id: string; name?: string;
+  conversation_config?: { agent?: { prompt?: { tool_ids?: string[] } } };
+  platform_settings?: { auth?: { enable_auth?: boolean } };
+};
+
+/** Reads both agents back from ElevenLabs. Returns false if either is missing. */
+export async function checkVoice(): Promise<boolean> {
+  let ok = true;
+  for (const [label, id] of [["maker", process.env.ELEVENLABS_MAKER_AGENT_ID], ["founder", process.env.ELEVENLABS_FOUNDER_AGENT_ID]] as const) {
+    if (!id) { log(`${label} agent: no id in .env`); ok = false; continue; }
+    try {
+      const a = await call<AgentInfo>(`/convai/agents/${encodeURIComponent(id)}`);
+      const tools = a.conversation_config?.agent?.prompt?.tool_ids ?? [];
+      log(`${label} agent ${a.agent_id}: "${a.name}", ${tools.length} tool${tools.length === 1 ? "" : "s"}, signed calls only: ${a.platform_settings?.auth?.enable_auth ? "yes" : "no"}`);
+    } catch (e) { log(`${label} agent ${id}: ${(e as Error).message}`); ok = false; }
+  }
+  return ok;
+}
+
+/** Tools already on the account, by name, so a rerun doesn't make duplicates. */
+async function existingTools(): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    const r = await call<{ tools?: { id: string; tool_config?: { name?: string } }[] }>("/convai/tools");
+    for (const t of r.tools ?? []) if (t.tool_config?.name) out.set(t.tool_config.name, t.id);
+  } catch (e) { log(`Couldn't list existing tools, creating new ones (${(e as Error).message.slice(0, 80)})`); }
+  return out;
 }
 
 function setEnv(name: string, value: string) {
@@ -79,9 +111,16 @@ function setEnv(name: string, value: string) {
 }
 
 /** Creates the two client tools and the two voice agents, and writes their ids into .env. */
-export async function setupVoice() {
+export async function setupVoice(force = false) {
+  if (!force && process.env.ELEVENLABS_MAKER_AGENT_ID && process.env.ELEVENLABS_FOUNDER_AGENT_ID && await checkVoice()) {
+    log("Both agents already exist. Run with --force to make new ones.");
+    return;
+  }
   const ids: Record<string, string> = {};
+  const have = await existingTools();
   for (const t of TOOLS) {
+    const found = have.get(t.name);
+    if (found) { ids[t.name] = found; log(`tool ${t.name}: ${found} (already there)`); continue; }
     const r = await call<{ id: string }>("/convai/tools", {
       tool_config: { type: "client", name: t.name, description: t.description, parameters: t.parameters, expects_response: true, response_timeout_secs: 20 },
     });
@@ -107,4 +146,7 @@ export async function setupVoice() {
   setEnv("ELEVENLABS_MAKER_AGENT_ID", maker);
   setEnv("ELEVENLABS_FOUNDER_AGENT_ID", founder);
   log(`maker agent ${maker}, founder agent ${founder}. Saved both ids in .env.`);
+  process.env.ELEVENLABS_MAKER_AGENT_ID = maker;
+  process.env.ELEVENLABS_FOUNDER_AGENT_ID = founder;
+  if (!(await checkVoice())) throw new Error("The agents were created but couldn't be read back.");
 }

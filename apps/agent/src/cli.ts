@@ -5,7 +5,7 @@ import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
 import { balances, initVault, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
-import { setupVoice } from "./voice";
+import { checkVoice, setupVoice } from "./voice";
 import { createStandin } from "./standin";
 import { DATA_DIR, log } from "./paths";
 
@@ -165,7 +165,11 @@ async function main() {
       return;
     }
 
-    case "voice": return setupVoice();
+    case "voice": {
+      if (sub === "check") { if (!(await checkVoice())) process.exitCode = 1; return; }
+      if (sub && sub !== "setup") throw new Error("Usage: pnpm earnest voice setup [--force] | check");
+      return setupVoice(rest.includes("--force"));
+    }
 
     default:
       console.log(`Earnest agent
@@ -181,7 +185,8 @@ async function main() {
   pnpm earnest escrow refund [id]     after the term, send what was held back to the team
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal
-  pnpm earnest voice setup            create the two ElevenLabs agents`);
+  pnpm earnest voice setup            create the two ElevenLabs agents
+  pnpm earnest voice check            confirm both agents exist`);
   }
 }
 
