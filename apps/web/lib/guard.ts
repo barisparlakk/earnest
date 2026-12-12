@@ -11,7 +11,7 @@ const DAY = 24 * HOUR;
 
 const LIMITS = {
   /** A voice call spends ElevenLabs credit, so it is the tightest. ElevenLabs also caps each agent per day. */
-  call: [{ per: "ip", n: 6, ms: HOUR }, { per: "visitor", n: 10, ms: DAY }],
+  call: [{ per: "ip", n: 12, ms: HOUR }, { per: "visitor", n: 25, ms: DAY }],
   write: [{ per: "ip", n: 60, ms: HOUR }, { per: "visitor", n: 200, ms: DAY }],
 } as const;
 
