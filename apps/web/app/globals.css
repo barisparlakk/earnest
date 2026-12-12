@@ -264,3 +264,11 @@ details.faq p { margin: 12px 0 0; max-width: 46em; color: var(--ink-2); }
 .cg-credit-link { display: inline-flex; align-items: center; min-height: 44px; }
 .cg-credit-link img { display: block; height: 22px; width: auto; }
 .footnav a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* Agent status and the how-to-read note under the hour ledger */
+.agent-status .kv { margin: 0; max-width: 56em; }
+@media (max-width: 520px) { .agent-status .kv { grid-template-columns: minmax(0, 1fr); row-gap: 0; } .agent-status .kv dd { margin-bottom: 8px; } }
+.howto { margin-top: 14px; border-top: 1px solid var(--rule); }
+.howto summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 520; }
+.howto p { margin: 0 0 10px; max-width: 46em; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+.howto-swatch { display: inline-block; width: 18px; height: 14px; vertical-align: -2px; margin: 0 2px 0 4px; }

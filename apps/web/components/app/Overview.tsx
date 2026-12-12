@@ -3,9 +3,14 @@ import { Seal } from "../Seal";
 import { LedgerGrid } from "../LedgerGrid";
 import { CoinGeckoCredit } from "../CoinGeckoCredit";
 import { AppHeader } from "./AppHeader";
+import { AgentStatus } from "./AgentStatus";
 import { ContractTitle } from "./ContractTitle";
 import { fmtDay, fmtTime, pct, sealHours, usd, type View } from "@/lib/data";
 import { ledgerRows } from "@/lib/ledger";
+
+function Swatch({ s }: { s: "met" | "missed" | "excused" | "nodata" }) {
+  return <span className="hcell howto-swatch" data-s={s} aria-hidden="true" />;
+}
 
 export function Overview({ v }: { v: View }) {
   const c = v.contract;
@@ -48,6 +53,7 @@ export function Overview({ v }: { v: View }) {
             </div>
           ))}
         </div>
+        <AgentStatus v={v} />
 
         {today && (
           <section style={{ marginTop: 56 }}>
@@ -62,6 +68,13 @@ export function Overview({ v }: { v: View }) {
               </div>
               <div style={{ minWidth: 0 }}><LedgerGrid rows={ledgerRows(c, today.judgment)} /></div>
             </div></div>
+            <details className="howto">
+              <summary>How to read the hours</summary>
+              <p>
+                Each square is one hour for one term on one venue. <Swatch s="met" /> Filled means the term was met. <Swatch s="missed" /> Red means it was missed. <Swatch s="excused" /> Hatched means the hour is excused, because the whole market dropped or the exchange had an outage. <Swatch s="nodata" /> Outlined means there is no reading, or the contract hadn&rsquo;t opened yet.
+              </p>
+              <p>The seal is drawn from the day&rsquo;s evidence hash, so a changed record gives a different seal. A day pays its fee times the share of hours met.</p>
+            </details>
             <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
           </section>
         )}
