@@ -9,7 +9,7 @@ export class CoinGecko {
   private headers: Record<string, string>;
   readonly calls: RawCall[] = [];
 
-  constructor(key = process.env.COINGECKO_API_KEY ?? "", plan = process.env.COINGECKO_PLAN ?? "pro") {
+  constructor(key = process.env.COINGECKO_API_KEY ?? "", plan = process.env.COINGECKO_PLAN || "pro") {
     if (!key) throw new Error("COINGECKO_API_KEY is missing. Put it in the .env file at the repo root.");
     this.base = plan === "demo" ? "https://api.coingecko.com/api/v3" : "https://pro-api.coingecko.com/api/v3";
     this.headers = { accept: "application/json", [plan === "demo" ? "x-cg-demo-api-key" : "x-cg-pro-api-key"]: key };
@@ -20,8 +20,17 @@ export class CoinGecko {
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     const url = `${this.base}${path}${q.size ? `?${q}` : ""}`;
     for (let attempt = 0; ; attempt++) {
-      const r = await fetch(url, { headers: this.headers });
-      if (r.status === 429 && attempt < 4) { await sleep(1500 * (attempt + 1)); continue; }
+      const r = await fetch(url, { headers: this.headers }).catch((e: Error) => {
+        if (attempt < 3) return null;
+        throw new Error(`CoinGecko unreachable on ${path}: ${e.message}`);
+      });
+      if (!r) { await sleep(2000 * (attempt + 1)); continue; }
+      // 429: over the plan's per-minute limit. 408 and 5xx: CoinGecko timed out or hiccuped. Both pass.
+      if ((r.status === 429 || r.status === 408 || r.status >= 500) && attempt < 4) {
+        const after = Number(r.headers.get("retry-after"));
+        await sleep(Number.isFinite(after) && after > 0 ? after * 1000 : 1500 * 2 ** attempt);
+        continue;
+      }
       if (!r.ok) {
         const text = await r.text().catch(() => "");
         throw new Error(`CoinGecko ${r.status} on ${path}: ${text.slice(0, 300)}`);
