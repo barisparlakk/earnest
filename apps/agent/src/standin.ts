@@ -30,11 +30,49 @@ const tokenAddr = (id?: string) => (id ? id.replace(/^solana_/, "") : undefined)
 async function dexIds(cg: CoinGecko): Promise<string[]> {
   const out: string[] = [];
   for (let page = 1; page <= 5; page++) {
-    const r = await cg.get<{ data: { id: string; attributes: { name: string } }[] }>("/onchain/networks/solana/dexes", { page });
+    // Past the last page CoinGecko answers 400 ("expected :page in 1..N") instead of an empty list.
+    const r = await cg.get<{ data: { id: string; attributes: { name: string } }[] }>("/onchain/networks/solana/dexes", { page })
+      .catch((e: Error) => { if (page > 1 && /expected :page/.test(e.message)) return { data: [] }; throw e; });
     for (const d of r.data ?? []) if (WANT_DEX.test(d.id) || WANT_DEX.test(d.attributes.name)) out.push(d.id);
     if (!r.data?.length) break;
   }
   return out;
+}
+
+/**
+ * Liquid pools on the given DEXes, busiest first. The DEXes' own top-pool lists are ranked by 24h volume
+ * and are mostly freshly launched tokens with nothing left in the pool, so this asks the pool megafilter
+ * for a reserve floor instead, and falls back to the per-DEX lists if the plan doesn't have it.
+ */
+async function liquidPools(cg: CoinGecko, dexes: string[]): Promise<PoolRow[]> {
+  const rows: PoolRow[] = [];
+  // One DEX per query: a combined query times out past its first page, and PumpSwap's busiest pools
+  // (tokens that migrated from the bonding curve, with no outside LPs) would crowd out everything else.
+  for (const dex of dexes) {
+    for (let page = 1; page <= 2; page++) {
+      try {
+        const r = await cg.get<{ data: PoolRow[] }>("/onchain/pools/megafilter", {
+          networks: "solana", dexes: dex, reserve_in_usd_min: 100_000, sort: "h24_volume_usd_desc", include: "base_token,dex", page,
+        });
+        rows.push(...(r.data ?? []));
+        if ((r.data?.length ?? 0) < 20) break;
+      } catch (e) {
+        log(`Pool megafilter ${dex} page ${page} failed (${(e as Error).message.slice(0, 120)})`);
+        break;
+      }
+    }
+  }
+  if (!rows.length) {
+    log("Pool megafilter gave nothing, using each DEX's top pools");
+    for (const id of dexes) {
+      const r = await cg.get<{ data: PoolRow[] }>(`/onchain/networks/solana/dexes/${id}/pools`, { sort: "h24_volume_usd_desc", include: "base_token" });
+      for (const p of r.data ?? []) rows.push({ ...p, relationships: { ...(p.relationships ?? {}), dex: { data: { id } } } });
+    }
+  }
+  return rows
+    .filter((p) => !SKIP_BASE.has(tokenAddr(p.relationships?.base_token?.data?.id) ?? ""))
+    .filter((p) => (num(p.attributes.reserve_in_usd) ?? 0) >= 100_000)
+    .sort((a, b) => (num(b.attributes.volume_usd?.h24) ?? 0) - (num(a.attributes.volume_usd?.h24) ?? 0));
 }
 
 async function poolEvents(cg: CoinGecko, pool: string, pages: number): Promise<LiquidityEvent[]> {
@@ -75,26 +113,20 @@ export async function createStandin(store: Store, mintArg?: string): Promise<Con
   } else {
     const ids = await dexIds(cg);
     if (!ids.length) throw new Error("Couldn't find PumpSwap or Meteora DAMM v2 in CoinGecko's Solana DEX list.");
-    log(`Looking at the busiest pools on ${ids.join(", ")}`);
-    for (const id of ids) {
-      const r = await cg.get<{ data: PoolRow[] }>(`/onchain/networks/solana/dexes/${id}/pools`, { sort: "h24_volume_usd_desc", include: "base_token" });
-      for (const p of r.data ?? []) candidates.push({ ...p, relationships: { ...(p.relationships ?? {}), dex: { data: { id } } } });
-    }
-    candidates = candidates
-      .filter((p) => !SKIP_BASE.has(tokenAddr(p.relationships?.base_token?.data?.id) ?? ""))
-      .filter((p) => (num(p.attributes.reserve_in_usd) ?? 0) >= 100_000)
-      .sort((a, b) => (num(b.attributes.volume_usd?.h24) ?? 0) - (num(a.attributes.volume_usd?.h24) ?? 0))
-      .slice(0, 8);
+    log(`Looking at the busiest liquid pools on ${ids.join(", ")}`);
+    candidates = await liquidPools(cg, ids);
   }
 
-  // 2. The first pool with a liquidity provider big enough to play the maker.
+  // 2. The first pool with a liquidity provider big enough to play the maker, who isn't the whole pool.
   let chosen: { pool: PoolRow; wallet: string } | undefined;
   for (const p of candidates) {
     const ev = await poolEvents(cg, p.attributes.address, 20).catch(() => [] as LiquidityEvent[]);
-    const top = topProviders(ev, p.attributes.address, 3)[0];
+    const providers = topProviders(ev, p.attributes.address, 50);
+    const top = providers[0];
     const net = top ? top.addedUsd - top.removedUsd : 0;
-    log(`${p.attributes.name ?? p.attributes.address}: ${ev.length} events, largest provider net $${Math.round(net).toLocaleString("en-US")}`);
-    if (top && net >= 5_000) { chosen = { pool: p, wallet: top.wallet }; break; }
+    const reserve = num(p.attributes.reserve_in_usd) ?? 0;
+    log(`${p.attributes.name ?? p.attributes.address}: ${ev.length} events from ${providers.length} wallets, largest provider net $${Math.round(net).toLocaleString("en-US")}`);
+    if (top && net >= 5_000 && providers.length >= 3 && (!reserve || net <= reserve * 0.5)) { chosen = { pool: p, wallet: top.wallet }; break; }
   }
   if (!chosen) throw new Error("None of these pools has a provider with at least $5,000 net added in recent events. Try another token: pnpm earnest standin <mint>");
 
@@ -163,17 +195,19 @@ export async function createStandin(store: Store, mintArg?: string): Promise<Con
     },
     term: { start: today, end: addDays(today, 30), monthlyFeeUsd: 15000 },
     venues: { cex, pools: [{ address: pool.attributes.address, dex: dexName, name: `${dexName} ${pool.attributes.name ?? symbol}`, minMakerLiquidityUsd: 0 }] },
-    weights: { spread: 0.25, depth: 0.4, pool: 0.35 },
+    // A token with no exchange listing is judged on its pool alone; the terms should say so.
+    weights: cex.length ? { spread: 0.25, depth: 0.4, pool: 0.35 } : { spread: 0, depth: 0, pool: 1 },
     rules: { graceHoursPerMonth: 6, founderApprovalHoldPct: 10, marketCrashPct: 5, staleMinutes: 30, edgeMinutes: 5 },
     escrow: { network: "devnet", usdcMint: DEVNET_USDC, vault: vaultKp.publicKey.toBase58(), scale: 0.001 },
   };
 
   // 5. Set the pool term from what the provider holds now, measured the way the recorder will measure it.
-  const ev = await poolEvents(cg, pool.attributes.address, 60);
+  const ev = (await poolEvents(cg, pool.attributes.address, 1000)).sort((a, b) => a.t.localeCompare(b.t));
   const s = await takeSample(cg, draft, ev);
   const held = s.pools[0]?.makerLiquidityUsd ?? 0;
   draft.venues.pools[0].minMakerLiquidityUsd = roundDown(Math.max(1000, held * 0.8));
 
   store.saveContract(draft);
+  store.rewrite(draft.id, "events", ev); // the recorder carries on from this full history
   return draft;
 }
