@@ -207,6 +207,19 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       detail: `SOL or BTC fell ${c.rules.marketCrashPct}% or more within an hour. Misses in those hours are excused: no maker holds a book through a crash like that.`,
     });
   }
+  // The token's own fall is not excused: only SOL or BTC falling counts as a market-wide drop.
+  // It is shown so the founder and the maker can see that a pool position lost value on price, not because it was pulled.
+  const tokenFell = samples.filter((s) => s.market.tokenChange1hPct !== null && s.market.tokenChange1hPct <= -Math.abs(c.rules.marketCrashPct));
+  if (tokenFell.length) {
+    const hrs = [...new Set(tokenFell.map((s) => hourOf(s.t)))].sort((a, b) => a - b);
+    const worst = Math.min(...tokenFell.map((s) => s.market.tokenChange1hPct as number));
+    findings.push({
+      kind: "token_move", severity: "info", hours: hrs,
+      title: `${c.token.symbol} itself fell ${round1(Math.abs(worst))}% within an hour`,
+      detail: `Its own drop isn't excused under these terms: only SOL or BTC falling ${c.rules.marketCrashPct}% or more counts as a market-wide drop. It does lower the dollar value of a pool position, so a pool miss in ${hrs.length > 1 ? "these hours" : "this hour"} may come from the price rather than from liquidity being pulled.`,
+      evidence: { worstChangePct: round1(worst), limitPct: c.rules.marketCrashPct },
+    });
+  }
   for (const k of c.venues.cex) {
     const hrs = [...new Set(points.filter((p) => p.venue === k.exchangeId && p.outage).map((p) => p.hour))].sort((a, b) => a - b);
     if (hrs.length) findings.push({
@@ -289,10 +302,16 @@ export function judgeDay(input: JudgeInput): DayJudgment {
     } else if (e.category === "market_move") {
       const half = -Math.abs(c.rules.marketCrashPct) / 2;
       const moved = winSamples.filter((s) => (s.market.solChange1hPct ?? 0) <= half || (s.market.btcChange1hPct ?? 0) <= half).length;
-      accepted = moved > 0;
-      why = accepted
-        ? `SOL or BTC fell at least ${Math.abs(half)}% within an hour during that window (${moved} samples).`
-        : "The wider market was calm in that window, so a market move doesn't explain the gap.";
+      const tokenMoved = winSamples.filter((s) => (s.market.tokenChange1hPct ?? 0) <= half).length;
+      accepted = moved > 0 || tokenMoved > 0;
+      const mine = `${c.token.symbol} itself fell at least ${Math.abs(half)}% within an hour (${tokenMoved} samples)`;
+      why = !accepted
+        ? "The wider market was calm in that window, so a market move doesn't explain the gap."
+        : !tokenMoved
+          ? `SOL or BTC fell at least ${Math.abs(half)}% within an hour during that window (${moved} samples).`
+          : !moved
+            ? `${mine} during that window, while SOL and BTC held steady. A fall in the token lowers the dollar value of a pool position.`
+            : `SOL or BTC fell at least ${Math.abs(half)}% within an hour during that window (${moved} samples), and ${mine}.`;
     } else if (e.category === "maintenance") {
       const left = c.rules.graceHoursPerMonth - graceBefore - graceUsed;
       accepted = missedHours > 0 && missedHours <= left;
@@ -329,6 +348,21 @@ export function judgeDay(input: JudgeInput): DayJudgment {
         title: `Maker wallets sold ${fmtNum(net)} ${c.token.symbol} net`,
         detail: `The contract allows ${fmtNum(c.loan.maxNetSellPerDay)} a day from the ${fmtNum(c.loan.amount)} lent. Selling loaned tokens is dumping, not market making, so the whole day is held until the founder decides.`,
         evidence: { sold, bought, net, trades: t.filter((x) => x.side === "sell").slice(0, 20).map((x) => x.txHash) },
+      });
+    }
+  }
+
+  // Without a loan nothing the maker trades changes the pay, but it is on record and worth showing.
+  if (!c.loan) {
+    const t = (input.trades ?? []).filter((x) => x.t.slice(0, 10) === day);
+    if (t.length) {
+      const sold = t.filter((x) => x.side === "sell").reduce((a, x) => a + x.tokenAmount, 0);
+      const bought = t.filter((x) => x.side === "buy").reduce((a, x) => a + x.tokenAmount, 0);
+      findings.push({
+        kind: "maker_trades", severity: "info",
+        title: `Maker wallets sold ${fmtTokens(sold)} ${c.token.symbol} and bought ${fmtTokens(bought)}`,
+        detail: "Recorded from CoinGecko's wallet trades. This contract lends no tokens, so trading doesn't change the pay.",
+        evidence: { sold, bought, trades: t.length },
       });
     }
   }
@@ -378,6 +412,12 @@ export function judgeDay(input: JudgeInput): DayJudgment {
   };
 }
 
+/** A token amount for a headline: 12.3k, 4.1k, 640. */
+function fmtTokens(n: number): string {
+  const trim = (x: number) => x.toFixed(1).replace(/\.0$/, "");
+  return n >= 1_000_000 ? `${trim(n / 1_000_000)}M` : n >= 1000 ? `${trim(n / 1000)}k` : Math.round(n).toLocaleString("en-US");
+}
+const round1 = (n: number) => Math.round(n * 10) / 10;
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 export const hh = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
 export function fmtNum(n: number): string {

@@ -6,7 +6,7 @@
  *   FileStore      JSON files on the local disk, the default.
  *                    <dir>/contracts/<id>.json
  *                    <dir>/<id>/samples.jsonl | events.jsonl | trades.jsonl | explanations.jsonl
- *                             | founder.jsonl | calls.jsonl | settlements.jsonl
+ *                             | founder.jsonl | calls.jsonl | settlements.jsonl | evidence.jsonl | raw.jsonl
  *   SupabaseStore  Hosted Postgres through Supabase's REST API (supabase/schema.sql), used when
  *                  SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are both set. Lets the web app run
  *                  where there is no disk to write to.
@@ -21,8 +21,8 @@ import type {
   CallRecord, Contract, FounderDecision, FrozenEvidence, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
 } from "./types";
 
-export type Stream = "samples" | "events" | "trades" | "explanations" | "founder" | "calls" | "settlements" | "evidence";
-export const STREAMS: Stream[] = ["samples", "events", "trades", "explanations", "founder", "calls", "settlements", "evidence"];
+export type Stream = "samples" | "events" | "trades" | "explanations" | "founder" | "calls" | "settlements" | "evidence" | "raw";
+export const STREAMS: Stream[] = ["samples", "events", "trades", "explanations", "founder", "calls", "settlements", "evidence", "raw"];
 
 export interface StoreData {
   contract: Contract;
@@ -44,6 +44,8 @@ export interface StoreBackend {
   saveContract(c: Contract): Promise<void>;
   read<T>(id: string, s: Stream): Promise<T[]>;
   append<T>(id: string, s: Stream, rows: T | T[]): Promise<void>;
+  /** Rows whose own time (`t`, else `at`) falls on this UTC day (YYYY-MM-DD). Used for the raw stream, which pages never load whole. */
+  readDay<T>(id: string, s: Stream, day: string): Promise<T[]>;
   /** Replace a whole stream with a superset of what it holds (used for dedup of events and trades). */
   rewrite<T>(id: string, s: Stream, rows: T[]): Promise<void>;
   load(id: string): Promise<StoreData | null>;
@@ -103,6 +105,10 @@ export class FileStore implements StoreBackend {
       try { out.push(JSON.parse(line) as T); } catch { /* skip a torn last line */ }
     }
     return out;
+  }
+
+  async readDay<T>(id: string, s: Stream, day: string): Promise<T[]> {
+    return (await this.read<T>(id, s)).filter((r) => rowTime(r)?.slice(0, 10) === day);
   }
 
   async append<T>(id: string, s: Stream, rows: T | T[]): Promise<void> {
@@ -251,6 +257,21 @@ export class SupabaseStore implements StoreBackend {
     }
     // The file backend keeps these in time order after every rewrite; a stable sort gives the same order here.
     if (SORTED.includes(s)) out.sort((a, b) => String((a as { t?: string }).t).localeCompare(String((b as { t?: string }).t)));
+    return out;
+  }
+
+  async readDay<T>(id: string, s: Stream, day: string): Promise<T[]> {
+    const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    const out: T[] = [];
+    let after = 0;
+    for (;;) {
+      const page = (await this.req("GET",
+        `/records?select=seq,body&contract_id=eq.${encodeURIComponent(id)}&stream=eq.${s}&t=gte.${day}T00:00:00Z&t=lt.${next}T00:00:00Z&seq=gt.${after}&order=seq.asc&limit=${PAGE}`,
+      )) as { seq: number; body: T }[];
+      out.push(...page.map((r) => r.body));
+      if (page.length < PAGE) break;
+      after = page[page.length - 1].seq;
+    }
     return out;
   }
 
