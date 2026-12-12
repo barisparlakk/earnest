@@ -3,7 +3,7 @@ import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, to
 import { Store } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
-import { balances, initVault, writeMemo } from "./escrow";
+import { balances, initVault, pay, writeMemo } from "./escrow";
 import { settleDue } from "./settle";
 import { setupVoice } from "./voice";
 import { DATA_DIR, log } from "./paths";
@@ -116,7 +116,22 @@ async function main() {
         const h = await sha256Hex(canonicalJson(contractTerms(c)));
         const sig = await writeMemo(c, `earnest:v1 ${c.id} terms sha256=${h}`);
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
-      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | open [id]");
+      } else if (sub === "refund") {
+        // At the end of the term, whatever was held goes back to the team.
+        const c = pick(rest.find((x) => !x.startsWith("--")));
+        const today = dayOf(new Date().toISOString());
+        if (today <= c.term.end) throw new Error(`The term runs until ${c.term.end}. Held money can only go back to the team after it ends.`);
+        if (!c.team.refundWallet) throw new Error("The contract has no team refund wallet.");
+        const l = await buildLedger({ ...store.load(c.id)!, now: new Date().toISOString() });
+        const waiting = l.days.filter((d) => d.judgment.status === "awaiting_founder" || d.judgment.status === "ready");
+        if (waiting.length) throw new Error(`Settle these days first: ${waiting.map((d) => d.judgment.day).join(", ")}`);
+        const b = await balances(c);
+        const units = BigInt(Math.round(b.usdc * 1e6));
+        console.log(`Vault holds ${b.usdc} USDC. Held over the term: ${l.totals.heldUsd} USD.`);
+        if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to send ${b.usdc} USDC to ${c.team.refundWallet}.`); return; }
+        const sig = await pay(c, units, `earnest:v1 ${c.id} refund held=${l.totals.heldUsd}usd`, c.team.refundWallet);
+        console.log(`Refunded: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
+      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | open [id] | refund [id] [--confirm]");
       return;
     }
 
@@ -148,6 +163,7 @@ async function main() {
   pnpm earnest escrow init            make the devnet vault key
   pnpm earnest escrow status [id]     vault SOL and USDC
   pnpm earnest escrow open [id]       write the contract's terms hash on chain
+  pnpm earnest escrow refund [id]     after the term, send what was held back to the team
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal
   pnpm earnest voice setup            create the two ElevenLabs agents`);

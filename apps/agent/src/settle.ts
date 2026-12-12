@@ -3,7 +3,10 @@ import type { Store } from "@earnest/core/store";
 import { pay } from "./escrow";
 import { log } from "./paths";
 
-/** Pays every closed, decided day that hasn't been paid. Days waiting on the founder are left alone. */
+/**
+ * Pays every closed, decided day that hasn't been paid, and tops up a paid day when the founder
+ * released held money afterwards. Days waiting on the founder are left alone. Preview data is never paid.
+ */
 export async function settleDue(store: Store, c: Contract, opts: { dryRun?: boolean } = {}): Promise<Settlement[]> {
   const data = store.load(c.id);
   if (!data) return [];
@@ -11,12 +14,24 @@ export async function settleDue(store: Store, c: Contract, opts: { dryRun?: bool
   const done: Settlement[] = [];
   for (const d of ledger.days) {
     const j = d.judgment;
-    if (j.status !== "ready" || d.settlement) continue;
     if (j.source === "preview") continue;
-    const units = usdToUnits(c, j.payUsd);
+    const prior = d.settlement && d.settlement.status === "confirmed" ? d.settlement : undefined;
+    let kind: Settlement["kind"];
+    let units: bigint;
+    if (!prior) {
+      if (j.status !== "ready") continue;
+      kind = "daily";
+      units = usdToUnits(c, j.payUsd);
+    } else {
+      // Already paid. Only the founder releasing held money afterwards moves more.
+      const more = usdToUnits(c, j.payUsd) - usdToUnits(c, prior.payUsd);
+      if (more <= 0n || j.needsFounder && !j.founder) continue;
+      kind = "release";
+      units = more;
+    }
     const base: Settlement = {
       contractId: c.id, day: j.day, at: new Date().toISOString(), evidenceSha256: d.sha256, payUsd: j.payUsd, heldUsd: j.heldUsd,
-      payUnits: units.toString(), memo: d.memo, network: c.escrow.network, status: "pending",
+      payUnits: units.toString(), kind, memo: d.memo, network: c.escrow.network, status: "pending",
     };
     if (opts.dryRun) { done.push({ ...base, status: "dry_run" }); continue; }
     try {
@@ -24,7 +39,7 @@ export async function settleDue(store: Store, c: Contract, opts: { dryRun?: bool
       const s: Settlement = { ...base, signature, status: "confirmed" };
       store.append(c.id, "settlements", s);
       done.push(s);
-      log(`${c.id} ${j.day}: paid ${j.payUsd} USD (${Number(units) / 1e6} USDC), held ${j.heldUsd}. ${signature}`);
+      log(`${c.id} ${j.day}: ${kind === "release" ? "released" : "paid"} ${Number(units) / 1e6} USDC (day total ${j.payUsd} USD, held ${j.heldUsd}). ${signature}`);
     } catch (e) {
       const s: Settlement = { ...base, status: "failed", error: String((e as Error).message ?? e).slice(0, 300) };
       store.append(c.id, "settlements", s);

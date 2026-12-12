@@ -1,0 +1,214 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import { Microprint } from "@/components/Microprint";
+import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
+import { getPreview } from "@/lib/data";
+
+export const metadata: Metadata = {
+  title: "Docs · Earnest",
+  description: "How Earnest reads the market, judges each hour, settles in USDC and proves it. Contract fields, rules, evidence format, commands and API.",
+};
+
+const TOC = [
+  ["overview", "Overview"],
+  ["contract", "The contract"],
+  ["readings", "Readings"],
+  ["judgment", "Judgment rules"],
+  ["calls", "Voice calls"],
+  ["settlement", "Settlement"],
+  ["verify", "Verifying a day"],
+  ["run", "Running Earnest"],
+  ["api", "API"],
+  ["limits", "Limits and roadmap"],
+  ["faq", "FAQ"],
+] as const;
+
+export default async function Docs() {
+  const pv = await getPreview();
+  const c = pv.contract;
+  const day = pv.days.find((d) => d.judgment.status !== "open" && d.settlement) ?? pv.days[0];
+
+  return (
+    <>
+      <div style={{ borderBottom: "1px solid var(--rule)" }}><Microprint /></div>
+      <SiteHeader />
+      <main className="wrap" style={{ paddingTop: "clamp(28px, 4vw, 56px)" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, marginBottom: "clamp(40px, 5vw, 80px)", maxWidth: 900 }}>
+          <span className="marker">Docs</span>
+          <h1 className="display" style={{ fontSize: "clamp(46px, 6vw, 92px)" }}>How Earnest decides what a day was worth.</h1>
+          <p className="lede">Every rule on this page runs the same way for every contract, every day. Nothing is decided by hand except what the founder is asked to decide.</p>
+        </div>
+
+        <div className="docs">
+          <nav className="docs-toc" aria-label="On this page">
+            {TOC.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+          </nav>
+
+          <div className="docs-body">
+            <section id="overview">
+              <h2 className="h2">Overview</h2>
+              <p>
+                A token team and a market maker agree on terms: how tight the spread stays, how much money it takes to move the price
+                2% on each exchange, and how much liquidity the maker&rsquo;s own wallets keep in the team&rsquo;s pool. The team puts the
+                month&rsquo;s fee in escrow. Earnest reads the market at random moments, judges every hour against those terms, calls
+                the maker when something is off, and each day pays out the share that was earned.
+              </p>
+              <p>Four parts do the work:</p>
+              <ul>
+                <li><b>Recorder.</b> Takes a reading every 2 to 9 minutes from CoinGecko, and keeps the maker&rsquo;s pool position and token trades up to date.</li>
+                <li><b>Judge.</b> Turns a day of readings into 24 hours per term per venue, applies the excuses, finds breaches and computes the score.</li>
+                <li><b>Voice.</b> Two ElevenLabs agents: one asks the maker about a breach, one asks the founder before a large hold.</li>
+                <li><b>Escrow.</b> Pays the earned share in USDC on Solana with a memo carrying the sha256 of the day&rsquo;s evidence.</li>
+              </ul>
+            </section>
+
+            <section id="contract">
+              <h2 className="h2">The contract</h2>
+              <p>A contract is a JSON document. The parts both sides agreed to are hashed when it opens, and that hash goes on chain, so the terms each day was judged by can always be checked.</p>
+              <table className="plain">
+                <thead><tr><th style={{ width: "34%" }}>Field</th><th>Meaning</th></tr></thead>
+                <tbody>
+                  <tr><td className="code">term.monthlyFeeUsd</td><td>The retainer. The daily fee is monthly × 12 ÷ 365.</td></tr>
+                  <tr><td className="code">venues.cex[].maxSpreadPct</td><td>Highest bid-ask spread allowed on that exchange, in percent.</td></tr>
+                  <tr><td className="code">venues.cex[].minDepthUsd</td><td>Least money it must take to move the price 2%, on the thinner side.</td></tr>
+                  <tr><td className="code">venues.pools[].minMakerLiquidityUsd</td><td>Least value the maker&rsquo;s own wallets keep in that pool.</td></tr>
+                  <tr><td className="code">maker.wallets</td><td>Wallets whose adds, removes and trades count as the maker&rsquo;s.</td></tr>
+                  <tr><td className="code">loan.maxNetSellPerDay</td><td>Loaned tokens the maker may sell net in a day.</td></tr>
+                  <tr><td className="code">weights</td><td>Weight of spread, depth and pool in the day&rsquo;s score.</td></tr>
+                  <tr><td className="code">rules.graceHoursPerMonth</td><td>Maintenance hours the maker may claim each month.</td></tr>
+                  <tr><td className="code">rules.founderApprovalHoldPct</td><td>Holding back more than this share of a day needs the founder&rsquo;s yes.</td></tr>
+                  <tr><td className="code">rules.marketCrashPct</td><td>A one-hour drop in SOL or BTC this large excuses the hour.</td></tr>
+                  <tr><td className="code">rules.staleMinutes</td><td>An exchange whose last trade is older than this counts as down.</td></tr>
+                  <tr><td className="code">rules.edgeMinutes</td><td>Window around the top of the hour used by the snapshot check.</td></tr>
+                  <tr><td className="code">escrow.vault, usdcMint, scale</td><td>Where the fee is held, the USDC mint, and on-chain units per contract dollar.</td></tr>
+                </tbody>
+              </table>
+              <p>The sample contract uses {c.rules.marketCrashPct}% for a crash, {c.rules.staleMinutes} minutes for staleness, {c.rules.graceHoursPerMonth} grace hours a month and a {c.rules.founderApprovalHoldPct}% founder threshold. You can write one in the <Link href="/app/new" className="link">contract setup</Link> form.</p>
+            </section>
+
+            <section id="readings">
+              <h2 className="h2">Readings</h2>
+              <p>The recorder waits a random 2 to 9 minutes between readings, so nobody can tell when the next one comes. Each reading stores the parsed values and a sha256 of the raw API responses behind them.</p>
+              <table className="plain">
+                <thead><tr><th style={{ width: "38%" }}>CoinGecko endpoint</th><th>Used for</th></tr></thead>
+                <tbody>
+                  <tr><td className="code">/coins/&#123;id&#125;/tickers?depth=true</td><td>Spread, cost to move 2% up and down, stale and anomaly flags, last trade time</td></tr>
+                  <tr><td className="code">/onchain/…/pools/&#123;pool&#125;/liquidity_events</td><td>Every add and remove with the wallet that sent it. The maker&rsquo;s position is rebuilt from these.</td></tr>
+                  <tr><td className="code">/onchain/…/pools/&#123;pool&#125;</td><td>Reserves and prices, to value the maker&rsquo;s position at each reading</td></tr>
+                  <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes</td></tr>
+                  <tr><td className="code">/coins/markets</td><td>SOL and BTC one-hour change, to tell a crash from a failure</td></tr>
+                </tbody>
+              </table>
+              <p>Wallet attribution of liquidity works on Solana pools where CoinGecko reports the sender of each event, which today means PumpSwap and Meteora DAMM v2.</p>
+            </section>
+
+            <section id="judgment">
+              <h2 className="h2">Judgment rules</h2>
+              <h3 className="h3">One hour, one term, one venue</h3>
+              <p>Each reading is met, missed or excused for each term on each venue. An hour is <b>met</b> when at least half of its non-excused readings were met. An hour with only excused readings is <b>excused</b>. An hour with no readings at all counts in the maker&rsquo;s favour.</p>
+              <h3 className="h3">Excuses</h3>
+              <ul>
+                <li><b>Market-wide drop:</b> SOL or BTC down at least the crash limit within the hour.</li>
+                <li><b>Exchange outage:</b> CoinGecko marks the ticker stale, or the last trade is older than the staleness limit.</li>
+                <li><b>Anomalous ticker:</b> a tight spread on a ticker CoinGecko flags as anomalous doesn&rsquo;t count as met.</li>
+              </ul>
+              <h3 className="h3">Snapshot gaming</h3>
+              <p>For each venue, Earnest compares the met rate of readings within {c.rules.edgeMinutes} minutes of the top of the hour with the rest. When the edge rate is 35 points or more higher, the edge readings that met stop counting that day.</p>
+              <h3 className="h3">Breaches</h3>
+              <p>Two or more missed hours in a row on the same term and venue make a breach. Each breach gets a voice call to the maker.</p>
+              <h3 className="h3">Maker explanations</h3>
+              <p>An explanation is checked against the data before it changes anything. An outage claim needs stale or missing readings in that window. A market claim needs SOL or BTC down at least half the crash limit. A maintenance claim needs grace hours left this month. Anything else is recorded for the founder.</p>
+              <h3 className="h3">Loaned tokens</h3>
+              <p>If the maker&rsquo;s wallets sell more of the token, net, than the daily allowance, the day&rsquo;s score is zero and the founder decides.</p>
+              <h3 className="h3">Score and pay</h3>
+              <p>Each term&rsquo;s score is (met + excused) ÷ all hours. The day&rsquo;s score is the weighted mean over the terms that have venues. Pay is the daily fee × score. When the share held back is above the founder threshold, the day waits for the founder, who can approve the hold, release all of it, or release a percentage.</p>
+            </section>
+
+            <section id="calls">
+              <h2 className="h2">Voice calls</h2>
+              <p>Both agents run on ElevenLabs Agents and say up front that they are an AI. Each call is opened with the day&rsquo;s numbers as variables, and each agent has one tool that writes back into Earnest:</p>
+              <ul>
+                <li><span className="code">record_explanation</span> on the maker call. Earnest re-judges the day and the agent reads back whether the pay changed.</li>
+                <li><span className="code">record_founder_decision</span> on the founder call: approve the hold, release in full, or release a share.</li>
+              </ul>
+              <p>The transcript is saved with the day&rsquo;s statement. The browser gets a short-lived signed URL from the server, so the ElevenLabs key never reaches the page.</p>
+            </section>
+
+            <section id="settlement">
+              <h2 className="h2">Settlement</h2>
+              <p>A day closes at 00:00 UTC. Once it is closed and any founder decision is in, the agent sends one Solana transaction with two instructions: a USDC transfer of the earned share from the vault to the maker&rsquo;s payout wallet, and a memo:</p>
+              <pre><code>{day.memo}</code></pre>
+              <p><span className="code">pay</span> is the score in basis points. <span className="code">sha256</span> is the hash of the day&rsquo;s evidence. The held share stays in the vault. If the founder releases part of it later, the next round pays the difference in a second transaction for the same day. During the hackathon this runs on devnet, with the contract scaled so {"$1,000"} of fee is 1 devnet USDC.</p>
+            </section>
+
+            <section id="verify">
+              <h2 className="h2">Verifying a day</h2>
+              <p>The evidence is canonical JSON: keys sorted, no spaces. It holds the terms hash, the full judgment, a digest of every reading and the ids of the liquidity events and trades used.</p>
+              <ol>
+                <li>Open the day&rsquo;s statement and press <b>Download the evidence</b>.</li>
+                <li>Hash it: <span className="code">shasum -a 256 evidence.json</span></li>
+                <li>Compare with the sha256 in the memo on the explorer.</li>
+              </ol>
+              <p>The statement page also does this in your browser with one press. Any change to a reading, a rule or a ruling changes the hash.</p>
+            </section>
+
+            <section id="run">
+              <h2 className="h2">Running Earnest</h2>
+              <p>Node 22 or later and pnpm. Keys go in a <span className="code">.env</span> file at the repo root, which is never committed. See <span className="code">.env.example</span>.</p>
+              <pre><code>{`pnpm install
+cp .env.example .env            # add your CoinGecko and ElevenLabs keys
+pnpm dev                        # the site and app on localhost:3000
+
+pnpm earnest discover <mint>    # find the pool and its largest liquidity providers
+pnpm earnest escrow init        # make the devnet vault, then fund it from the faucets
+pnpm earnest contract add c.json
+pnpm earnest escrow open        # write the terms hash on chain
+pnpm earnest voice setup        # create the two voice agents
+pnpm agent                      # record, judge and settle, until you stop it`}</code></pre>
+              <p>Other commands: <span className="code">check</span> takes one reading without saving it, <span className="code">ledger</span> prints every day&rsquo;s score, <span className="code">settle --dry</span> shows what would be paid, and <span className="code">escrow refund</span> sends what was held back to the team once the term is over.</p>
+            </section>
+
+            <section id="api">
+              <h2 className="h2">API</h2>
+              <table className="plain">
+                <thead><tr><th style={{ width: "44%" }}>Route</th><th>Does</th></tr></thead>
+                <tbody>
+                  <tr><td className="code">POST /api/contracts</td><td>Saves a new contract</td></tr>
+                  <tr><td className="code">POST /api/contracts/&#123;id&#125;/explanations</td><td>Records a maker explanation, re-judges the day, returns pay before and after</td></tr>
+                  <tr><td className="code">POST /api/contracts/&#123;id&#125;/founder</td><td>Records the founder&rsquo;s decision on a hold</td></tr>
+                  <tr><td className="code">POST /api/contracts/&#123;id&#125;/calls</td><td>Saves a call transcript</td></tr>
+                  <tr><td className="code">GET /api/eleven/signed-url?kind=maker|founder</td><td>Short-lived URL to start a voice call</td></tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section id="limits">
+              <h2 className="h2">Limits and roadmap</h2>
+              <ul>
+                <li>Exchange depth is the whole book, not only the maker&rsquo;s orders. No public data source splits it by firm, so CEX terms measure the outcome the team pays for, not who produced it.</li>
+                <li>Pool attribution needs pools where the sender of each liquidity event is known. Other pool types are on the list as CoinGecko adds them.</li>
+                <li>The vault is a single key held by the agent. A Squads multisig shared by team, maker and agent is next.</li>
+                <li>Settlement runs on devnet until the contract and the payout flow have been audited.</li>
+              </ul>
+            </section>
+
+            <section id="faq">
+              <h2 className="h2">FAQ</h2>
+              {[
+                ["How is this different from Covenant?", "Covenant, built at Crypto World's Fair, guards loaned tokens against dumping. Earnest checks loan sales too, but its job is paying for the spread, depth and pool liquidity the maker delivered, every day."],
+                ["And from Tokenomist's market-maker leaderboard?", "The leaderboard ranks makers by depth across tokens. It's analytics. Earnest holds one contract's fee and releases it against that contract's terms."],
+                ["Can a maker see the next reading time?", "No. The delay is drawn at random after each reading and isn't stored until the reading happens."],
+                ["What happens to held money?", "It stays in the vault. If the founder releases some of it later, the agent pays the difference to the maker in a second transaction for that day, with a memo for the updated evidence. When the term ends, whatever is still held goes back to the team's refund wallet."],
+                ["Does Earnest ever hold money without a person knowing?", "Only up to the share the founder set when the contract opened. Anything more waits for the founder's decision."],
+              ].map(([q, a]) => (
+                <details key={q} className="faq"><summary>{q}</summary><p>{a}</p></details>
+              ))}
+            </section>
+          </div>
+        </div>
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

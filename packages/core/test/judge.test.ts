@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { buildLedger, canonicalJson, dailyFeeUsd, judgeDay, parseMemo, sampleContract, sha256Hex, type Sample, type WalletTrade } from "../src/index";
+
+const c = sampleContract({ sample: false, id: "EAR-T" });
+const DAY = "2026-12-09";
+const NOW = "2026-12-10T06:00:00Z";
+
+type Tweak = { gateDepth?: number; gateSpread?: number; gateStale?: boolean; pool?: number; sol?: number };
+/** Three readings an hour (minutes 7, 27, 47), all within terms unless tweak(hour, minute) says otherwise. */
+function day(tweak: (h: number, m: number) => Tweak = () => ({}), minutes = [7, 27, 47]): Sample[] {
+  const out: Sample[] = [];
+  for (let h = 0; h < 24; h++) for (const m of minutes) {
+    const t = `${DAY}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`;
+    const w = tweak(h, m);
+    out.push({
+      id: `s-${h}-${m}`, contractId: c.id, t, source: "live",
+      cex: c.venues.cex.map((k) => ({
+        exchangeId: k.exchangeId, found: true,
+        spreadPct: k.exchangeId === "gate" ? w.gateSpread ?? 0.5 : 0.5,
+        depthUpUsd: k.exchangeId === "gate" ? w.gateDepth ?? 40000 : 40000,
+        depthDownUsd: k.exchangeId === "gate" ? w.gateDepth ?? 40000 : 40000,
+        isStale: k.exchangeId === "gate" && !!w.gateStale, isAnomaly: false,
+        lastTradedAt: t, volumeUsd: 100000, priceUsd: 0.01,
+      })),
+      pools: c.venues.pools.map((p) => ({ address: p.address, reserveUsd: 400000, priceUsd: 0.01, makerLiquidityUsd: w.pool ?? 200000, makerShare: 0.5 })),
+      market: { solChange1hPct: w.sol ?? 0.2, btcChange1hPct: 0.1, tokenChange1hPct: 0 },
+    });
+  }
+  return out;
+}
+
+const judge = (samples: Sample[], extra: Partial<Parameters<typeof judgeDay>[0]> = {}) =>
+  judgeDay({ contract: c, day: DAY, samples, now: NOW, ...extra });
+
+describe("judgeDay", () => {
+  it("pays the full daily fee when every term is met", () => {
+    const j = judge(day());
+    expect(j.score).toBe(1);
+    expect(j.payUsd).toBeCloseTo(dailyFeeUsd(c), 2);
+    expect(j.breaches).toHaveLength(0);
+    expect(j.status).toBe("ready");
+  });
+
+  it("finds a breach after two missed hours in a row and pays less", () => {
+    const j = judge(day((h) => (h >= 14 && h <= 17 ? { gateDepth: 5000 } : {})));
+    expect(j.breaches).toHaveLength(1);
+    expect(j.breaches[0]).toMatchObject({ component: "depth", venue: "gate", fromHour: 14, toHour: 17, hours: 4 });
+    expect(j.score).toBeLessThan(1);
+    expect(j.payUsd + j.heldUsd).toBeCloseTo(dailyFeeUsd(c), 2);
+  });
+
+  it("does not call one missed hour a breach", () => {
+    expect(judge(day((h) => (h === 9 ? { gateDepth: 5000 } : {}))).breaches).toHaveLength(0);
+  });
+
+  it("meets an hour when at least half its readings met", () => {
+    const j = judge(day((h, m) => (h === 3 && m === 47 ? { gateDepth: 5000 } : {})));
+    const cell = j.cells.find((x) => x.component === "depth" && x.venue === "gate" && x.hour === 3)!;
+    expect(cell.status).toBe("met");
+  });
+
+  it("excuses hours with a market-wide crash", () => {
+    const j = judge(day((h) => (h >= 14 && h <= 17 ? { gateDepth: 5000, sol: -7 } : {})));
+    expect(j.breaches).toHaveLength(0);
+    expect(j.score).toBe(1);
+    expect(j.findings.some((f) => f.kind === "market_crash")).toBe(true);
+  });
+
+  it("excuses an exchange that looks down", () => {
+    const j = judge(day((h) => (h >= 2 && h <= 4 ? { gateDepth: 5000, gateStale: true } : {})));
+    expect(j.score).toBe(1);
+    expect(j.findings.some((f) => f.kind === "exchange_outage" && f.venue === "gate")).toBe(true);
+  });
+
+  it("counts hours with no readings in the maker's favour", () => {
+    const samples = day().filter((s) => !s.t.includes("T05:") && !s.t.includes("T06:"));
+    const j = judge(samples);
+    expect(j.score).toBe(1);
+    expect(j.findings.some((f) => f.kind === "agent_offline")).toBe(true);
+  });
+
+  it("catches depth that only shows up near the top of the hour", () => {
+    const j = judge(day((_, m) => (m === 2 || m === 58 ? {} : { gateDepth: 5000 }), [2, 20, 40, 58]));
+    expect(j.findings.some((f) => f.kind === "snapshot_gaming" && f.venue === "gate")).toBe(true);
+    const gate = j.cells.filter((x) => x.component === "depth" && x.venue === "gate");
+    expect(gate.every((x) => x.status === "missed")).toBe(true);
+  });
+
+  it("holds the whole day when loaned tokens are sold past the allowance", () => {
+    const trades: WalletTrade[] = [{
+      id: "tr1", wallet: c.maker.wallets[0], t: `${DAY}T12:00:00Z`, side: "sell", tokenAmount: 900_000, volumeUsd: 9000, txHash: "x", pool: c.venues.pools[0].address,
+    } as WalletTrade];
+    const j = judge(day(), { trades });
+    expect(j.score).toBe(0);
+    expect(j.needsFounder).toBe(true);
+    expect(j.status).toBe("awaiting_founder");
+  });
+
+  it("waits for the founder above the hold threshold, then applies the decision", () => {
+    const samples = day((h) => (h >= 8 && h <= 19 ? { gateDepth: 5000, pool: 50000 } : {}));
+    const j = judge(samples);
+    expect(j.status).toBe("awaiting_founder");
+    const released = judge(samples, { founder: { id: "fd", contractId: c.id, day: DAY, at: NOW, choice: "release_full", statement: "Release it." } });
+    expect(released.status).toBe("ready");
+    expect(released.payUsd).toBeCloseTo(dailyFeeUsd(c), 2);
+  });
+
+  it("accepts a maintenance explanation only while grace hours remain", () => {
+    const samples = day((h) => (h >= 14 && h <= 15 ? { gateDepth: 5000 } : {}));
+    const ex = { id: "ex", contractId: c.id, day: DAY, at: NOW, category: "maintenance" as const, breachId: "", fromHour: 14, toHour: 15, venue: "gate", statement: "Rebalancing." };
+    expect(judge(samples, { explanations: [ex] }).score).toBe(1);
+    const spent = judge(samples, { explanations: [ex], graceUsedBefore: c.rules.graceHoursPerMonth });
+    expect(spent.score).toBeLessThan(1);
+    expect(spent.findings.some((f) => f.kind === "explanation_rejected")).toBe(true);
+  });
+
+  it("rejects an outage claim when the exchange was trading normally", () => {
+    const samples = day((h) => (h >= 14 && h <= 17 ? { gateDepth: 5000 } : {}));
+    const ex = { id: "ex", contractId: c.id, day: DAY, at: NOW, category: "exchange_outage" as const, breachId: "", fromHour: 14, toHour: 17, venue: "gate", statement: "Gate was down." };
+    const j = judge(samples, { explanations: [ex] });
+    expect(j.findings.some((f) => f.kind === "explanation_rejected")).toBe(true);
+    expect(j.score).toBe(judge(samples).score);
+  });
+});
+
+describe("ledger and evidence", () => {
+  it("hashes the evidence into the memo, and the hash changes when a reading does", async () => {
+    const samples = day();
+    const input = { contract: c, samples, events: [], trades: [], explanations: [], founder: [], calls: [], settlements: [], now: NOW };
+    const a = await buildLedger(input);
+    const d = a.days.find((x) => x.judgment.day === DAY)!;
+    expect(d.sha256).toBe(await sha256Hex(d.canonical));
+    expect(parseMemo(d.memo)).toMatchObject({ contractId: c.id, day: DAY, payBps: 10000, sha256: d.sha256 });
+
+    const changed = samples.map((s, i) => (i === 10 ? { ...s, cex: s.cex.map((r) => ({ ...r, spreadPct: 0.51 })) } : s));
+    const b = await buildLedger({ ...input, samples: changed });
+    expect(b.days.find((x) => x.judgment.day === DAY)!.sha256).not.toBe(d.sha256);
+  });
+
+  it("marks a day settled once a payment is confirmed", async () => {
+    const samples = day();
+    const input = { contract: c, samples, events: [], trades: [], explanations: [], founder: [], calls: [], settlements: [], now: NOW };
+    const a = await buildLedger(input);
+    const d = a.days.find((x) => x.judgment.day === DAY)!;
+    const b = await buildLedger({ ...input, settlements: [{ contractId: c.id, day: DAY, at: NOW, evidenceSha256: d.sha256, payUsd: d.judgment.payUsd, heldUsd: 0, payUnits: "1", memo: d.memo, network: "devnet", status: "confirmed", signature: "sig" }] });
+    expect(b.days.find((x) => x.judgment.day === DAY)!.judgment.status).toBe("settled");
+    expect(b.totals.paidUsd).toBeCloseTo(d.judgment.payUsd, 2);
+  });
+
+  it("canonical JSON ignores key order", () => {
+    expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
+  });
+});

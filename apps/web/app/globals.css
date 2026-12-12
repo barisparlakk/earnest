@@ -162,3 +162,20 @@ details.faq p { margin: 12px 0 0; max-width: 46em; color: var(--ink-2); }
 .transcript .who { font-weight: 600; font-stretch: 100%; margin-right: 8px; }
 .transcript .agent .who { color: var(--plate); }
 @media (max-width: 960px) { .new-grid { grid-template-columns: 1fr !important; } }
+
+/* Docs */
+.docs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(28px, 5vw, 88px); align-items: start; }
+.docs-toc { position: sticky; top: 28px; display: flex; flex-direction: column; gap: 9px; font-size: 15px; padding-top: 6px; }
+.docs-toc a { text-decoration: none; color: var(--ink-2); }
+.docs-toc a:hover { color: var(--plate); }
+.docs-body { max-width: 760px; display: flex; flex-direction: column; }
+.docs-body > section { padding: 56px 0 8px; border-top: 1px solid var(--rule); scroll-margin-top: 20px; }
+.docs-body > section:first-child { border-top: 0; padding-top: 0; }
+.docs-body h2 { margin: 0 0 18px; }
+.docs-body h3 { margin: 30px 0 10px; }
+.docs-body p, .docs-body li { font-size: 16.5px; line-height: 1.6; }
+.docs-body ul, .docs-body ol { padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.docs-body pre { background: var(--paper-3); border: 1px solid var(--rule); padding: 14px 16px; overflow-x: auto; margin: 14px 0; }
+.docs-body pre code { font-size: 13.5px; font-stretch: 80%; white-space: pre; word-break: normal; }
+.docs-body table.plain { font-size: 14.5px; margin: 10px 0 6px; }
+@media (max-width: 900px) { .docs { grid-template-columns: 1fr; } .docs-toc { position: static; flex-direction: row; flex-wrap: wrap; gap: 8px 18px; } }

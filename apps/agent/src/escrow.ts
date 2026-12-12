@@ -53,11 +53,11 @@ export async function writeMemo(c: Contract, text: string): Promise<string> {
 }
 
 /** The day's pay and its memo, in one transaction: the payment and its evidence can't be separated. */
-export async function pay(c: Contract, units: bigint, memo: string): Promise<string> {
+export async function pay(c: Contract, units: bigint, memo: string, recipient = c.maker.payoutWallet): Promise<string> {
   const conn = connection(c.escrow.network);
   const kp = vault();
   const mint = new PublicKey(c.escrow.usdcMint);
-  const to = new PublicKey(c.maker.payoutWallet);
+  const to = new PublicKey(recipient);
   const fromAta = getAssociatedTokenAddressSync(mint, kp.publicKey);
   const toAta = getAssociatedTokenAddressSync(mint, to, true);
   const tx = new Transaction();

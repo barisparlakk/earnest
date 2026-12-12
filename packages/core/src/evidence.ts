@@ -43,8 +43,9 @@ export async function buildEvidence(
 }
 
 /** Memo written with each daily release. Short enough for one memo instruction. */
-export function memoFor(contractId: string, day: string, score: number, sha256: string): string {
-  return `earnest:v1 ${contractId} ${day} pay=${Math.round(score * 10000)}bps sha256=${sha256}`;
+/** payShare is the share of the day's fee released, 0 to 1. */
+export function memoFor(contractId: string, day: string, payShare: number, sha256: string): string {
+  return `earnest:v1 ${contractId} ${day} pay=${Math.round(payShare * 10000)}bps sha256=${sha256}`;
 }
 
 export function parseMemo(memo: string) {

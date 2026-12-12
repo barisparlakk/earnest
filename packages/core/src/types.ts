@@ -244,9 +244,13 @@ export interface Settlement {
   day: Day;
   at: Iso;
   evidenceSha256: string;
+  /** Total paid for this day so far, including this transaction. */
   payUsd: number;
   heldUsd: number;
-  payUnits: string; // on-chain base units (string for bigint)
+  /** On-chain base units sent in this transaction (string for bigint). */
+  payUnits: string;
+  /** daily: the day's first payment. release: money the founder released after the day was paid. */
+  kind?: "daily" | "release";
   memo: string;
   signature?: string;
   network: "devnet" | "mainnet-beta";

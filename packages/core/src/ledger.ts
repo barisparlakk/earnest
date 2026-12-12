@@ -54,7 +54,7 @@ export async function buildLedger(input: LedgerInput): Promise<Ledger> {
     const { sha256, canonical } = await buildEvidence(c, judgment, daySamples, input.events, input.trades);
     const settlement = latest(input.settlements.filter((s) => s.day === day && s.status !== "failed"));
     if (settlement && (settlement.status === "confirmed" || settlement.status === "dry_run")) judgment.status = "settled";
-    days.push({ judgment, sha256, canonical, memo: memoFor(c.id, day, judgment.score, sha256), settlement });
+    days.push({ judgment, sha256, canonical, memo: memoFor(c.id, day, judgment.dailyFeeUsd ? judgment.payUsd / judgment.dailyFeeUsd : judgment.score, sha256), settlement });
   }
   const settled = days.filter((d) => d.judgment.status === "settled");
   return {
