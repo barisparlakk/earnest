@@ -1,6 +1,6 @@
 import type { FounderChoice, FounderDecision } from "@earnest/core";
-import { getView, usd } from "@/lib/data";
-import { LIVE_LOCKED, bad, newId, storeFor } from "@/lib/write";
+import { usd } from "@/lib/data";
+import { LIVE_LOCKED, NO_CONTRACT, bad, newId, storeFor } from "@/lib/write";
 
 const CHOICES: FounderChoice[] = ["approve_hold", "release_full", "release_pct"];
 
@@ -9,7 +9,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const b = await req.json().catch(() => null);
   if (!b || typeof b.day !== "string" || !CHOICES.includes(b.choice)) return bad("day and a valid choice are required");
-  const { v, store, writable } = await storeFor(id);
+  const w = await storeFor(id);
+  if (!w) return bad(NO_CONTRACT, 404);
+  const { v, writable } = w;
   if (!writable) return bad(LIVE_LOCKED, 403);
   const before = v.days.find((d) => d.judgment.day === b.day);
   if (!before) return bad("No such day on this contract", 404);
@@ -18,8 +20,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     releasePct: b.choice === "release_pct" ? Math.max(0, Math.min(100, Number(b.releasePct) || 0)) : undefined,
     statement: String(b.statement ?? "").slice(0, 600), callId: typeof b.callId === "string" ? b.callId : undefined,
   };
-  await store.append(v.contract.id, "founder", d);
-  const after = (await getView(v.contract.id)).days.find((x) => x.judgment.day === b.day)!;
+  await w.append("founder", d);
+  const after = (await w.reload()).days.find((x) => x.judgment.day === b.day)!;
   return Response.json({
     decision: d, payBefore: before.judgment.payUsd, payAfter: after.judgment.payUsd, heldAfter: after.judgment.heldUsd,
     say: `Recorded. ${usd(after.judgment.payUsd)} goes to the maker and ${usd(after.judgment.heldUsd)} stays in escrow.`,

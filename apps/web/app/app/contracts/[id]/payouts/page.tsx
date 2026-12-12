@@ -2,13 +2,13 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { TableScroll } from "@/components/TableScroll";
-import { fmtDay, fmtTime, getView, short, usd } from "@/lib/data";
+import { fmtDay, fmtTime, viewOr404, short, usd } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
 export default async function Payouts({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const v = await getView(id);
+  const v = await viewOr404(id);
   const c = v.contract;
   const rows = [...v.settlements].sort((a, b) => b.day.localeCompare(a.day));
   const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";

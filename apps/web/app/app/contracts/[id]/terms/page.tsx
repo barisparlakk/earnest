@@ -1,13 +1,13 @@
 import { contractTerms, sha256Hex, canonicalJson } from "@earnest/core";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
-import { getView, pct, usd } from "@/lib/data";
+import { viewOr404, pct, usd } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
 export default async function Terms({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const v = await getView(id);
+  const v = await viewOr404(id);
   const c = v.contract;
   const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
   return (

@@ -4,7 +4,7 @@ import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { Seal } from "@/components/Seal";
 import { TableScroll } from "@/components/TableScroll";
-import { fmtDay, getView, pct, sealHours, usd } from "@/lib/data";
+import { fmtDay, viewOr404, pct, sealHours, usd } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ const WORD = { open: "Open", ready: "Ready to settle", awaiting_founder: "Waitin
 
 export default async function Statements({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const v = await getView(id);
+  const v = await viewOr404(id);
   const base = `/app/contracts/${v.contract.id}`;
   return (
     <>
@@ -21,7 +21,7 @@ export default async function Statements({ params }: { params: Promise<{ id: str
         <ContractTitle c={v.contract} />
         <TableScroll label="Statements, one row per day">
           <table className="plain">
-            <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Paid</th><th>Held</th><th>Breaches</th><th>State</th></tr></thead>
+            <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Pay</th><th>Held</th><th>Breaches</th><th>State</th></tr></thead>
             <tbody>
               {[...v.days].reverse().map((d) => {
                 const j = d.judgment;

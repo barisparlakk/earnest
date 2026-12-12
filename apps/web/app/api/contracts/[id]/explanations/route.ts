@@ -1,6 +1,6 @@
 import type { ExplanationCategory, MakerExplanation } from "@earnest/core";
-import { getView, usd } from "@/lib/data";
-import { LIVE_LOCKED, bad, clampHour, newId, storeFor } from "@/lib/write";
+import { usd } from "@/lib/data";
+import { LIVE_LOCKED, NO_CONTRACT, bad, clampHour, newId, storeFor } from "@/lib/write";
 
 const CATEGORIES: ExplanationCategory[] = ["exchange_outage", "market_move", "maintenance", "mistake", "other"];
 
@@ -10,7 +10,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const b = await req.json().catch(() => null);
   if (!b || typeof b.day !== "string" || typeof b.statement !== "string") return bad("day and statement are required");
   const category = CATEGORIES.includes(b.category) ? (b.category as ExplanationCategory) : "other";
-  const { v, store, writable } = await storeFor(id);
+  const w = await storeFor(id);
+  if (!w) return bad(NO_CONTRACT, 404);
+  const { v, writable } = w;
   if (!writable) return bad(LIVE_LOCKED, 403);
   const before = v.days.find((d) => d.judgment.day === b.day);
   if (!before) return bad("No such day on this contract", 404);
@@ -21,8 +23,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     venue: typeof b.venue === "string" && b.venue ? b.venue : breach?.component === "pool" ? undefined : breach?.venue,
     statement: String(b.statement).slice(0, 600), callId: typeof b.callId === "string" ? b.callId : undefined,
   };
-  await store.append(v.contract.id, "explanations", e);
-  const after = (await getView(v.contract.id)).days.find((d) => d.judgment.day === b.day)!;
+  await w.append("explanations", e);
+  const after = (await w.reload()).days.find((d) => d.judgment.day === b.day)!;
   const f = after.judgment.findings.find((x) => x.evidence?.explanationId === e.id);
   const accepted = f?.kind === "explanation_accepted";
   return Response.json({

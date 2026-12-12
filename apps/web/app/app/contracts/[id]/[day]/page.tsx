@@ -5,13 +5,13 @@ import { ContractTitle } from "@/components/app/ContractTitle";
 import { Statement } from "@/components/Statement";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { Transcript } from "@/components/app/Transcript";
-import { fmtDay, getView } from "@/lib/data";
+import { fmtDay, viewOr404 } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
 export default async function DayPage({ params }: { params: Promise<{ id: string; day: string }> }) {
   const { id, day } = await params;
-  const v = await getView(id);
+  const v = await viewOr404(id);
   const i = v.days.findIndex((d) => d.judgment.day === day);
   if (i < 0) notFound();
   const d = v.days[i];

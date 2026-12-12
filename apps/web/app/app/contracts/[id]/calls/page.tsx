@@ -4,7 +4,7 @@ import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { CallConsole, type CallSetup } from "@/components/app/CallConsole";
 import { Transcript } from "@/components/app/Transcript";
-import { fmtDay, getView, pct, usd, type View } from "@/lib/data";
+import { fmtDay, viewOr404, pct, usd, type View } from "@/lib/data";
 import { canWrite } from "@/lib/write";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +54,7 @@ function setups(v: View): CallSetup[] {
 
 export default async function Calls({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const v = await getView(id);
+  const v = await viewOr404(id);
   const c = v.contract;
   const s = setups(v);
   const writable = canWrite(v);

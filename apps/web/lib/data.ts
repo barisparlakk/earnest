@@ -1,10 +1,12 @@
 import path from "node:path";
+import { notFound } from "next/navigation";
 import {
-  buildLedger, generatePreview, usdToUnits,
+  buildLedger, generatePreview, sampleContract, usdToUnits,
   type CallRecord, type FounderDecision, type HourCell, type Ledger, type LedgerDay, type MakerExplanation, type Settlement,
 } from "@earnest/core";
 import { openStore } from "@earnest/core/store";
 import type { SealHour } from "./seal";
+import { visitorId } from "./visitor";
 
 export type { LedgerDay };
 /** A day as the pages show it. */
@@ -21,21 +23,32 @@ export interface View extends Ledger {
 export const DATA_DIR = process.env.EARNEST_DATA_DIR || path.resolve(process.cwd(), "../../data");
 
 /** The sample contract, plus any calls or decisions recorded against it here. */
-export function getPreview(): Promise<View> {
-  return buildPreview();
+/** A record written on the sample from the browser carries the visitor's id. One without it was written by the operator. */
+type Visited<T> = T & { visitor?: string };
+
+/**
+ * The sample contract. Records the operator wrote are shown to everyone; records a visitor wrote only to that visitor.
+ * With no visitor (the landing page, the docs) only the operator's records count.
+ */
+export function getPreview(visitor?: string): Promise<View> {
+  return buildPreview(visitor);
 }
 
-async function buildPreview(): Promise<View> {
+function mine<T>(rows: Visited<T>[], visitor?: string): T[] {
+  return rows.filter((r) => !r.visitor || r.visitor === visitor).map(({ visitor: _, ...r }) => r as T);
+}
+
+async function buildPreview(visitor?: string): Promise<View> {
   const p = generatePreview();
   const store = openStore(DATA_DIR);
   const [explanations, founder, calls] = await Promise.all([
-    store.read<MakerExplanation>(p.contract.id, "explanations"),
-    store.read<FounderDecision>(p.contract.id, "founder"),
-    store.read<CallRecord>(p.contract.id, "calls"),
+    store.read<Visited<MakerExplanation>>(p.contract.id, "explanations"),
+    store.read<Visited<FounderDecision>>(p.contract.id, "founder"),
+    store.read<Visited<CallRecord>>(p.contract.id, "calls"),
   ]);
-  p.explanations.push(...explanations);
-  p.founder.push(...founder);
-  p.calls.push(...calls);
+  p.explanations.push(...mine(explanations, visitor));
+  p.founder.push(...mine(founder, visitor));
+  p.calls.push(...mine(calls, visitor));
   const first = await buildLedger({ ...p, settlements: [] });
   // Closed, decided preview days get a dry-run settlement, clearly marked as not sent.
   const settlements: Settlement[] = first.days
@@ -54,18 +67,29 @@ export function liveContracts() {
   return openStore(DATA_DIR).listContracts();
 }
 
-/** A live contract by id, or the sample when the id is the sample's or nothing is live. */
-export async function getView(id?: string): Promise<View> {
+/** For pages: the contract, or the not-found page. */
+export async function viewOr404(id: string): Promise<View> {
+  const v = await getView(id);
+  if (!v) notFound();
+  return v;
+}
+
+/**
+ * A contract by id; with no id, the newest live one, or the sample when nothing is live.
+ * Null for an id that doesn't exist. `visitor` defaults to the request's visitor cookie.
+ */
+export async function getView(id?: string, visitor?: string): Promise<View | null> {
   const store = openStore(DATA_DIR);
-  const pv = await getPreview();
-  if (!id || id === pv.contract.id) {
-    if (id) return pv;
-    const live = (await store.listContracts()).filter((c) => !c.sample);
-    if (!live.length) return pv;
+  const sampleId = sampleContract().id;
+  const preview = async () => getPreview(visitor ?? (await visitorId()));
+  if (!id || id === sampleId) {
+    if (id) return preview();
+    const live = (await store.listContracts()).filter((c) => !c.sample && !c.retired);
+    if (!live.length) return preview();
     id = live[live.length - 1].id;
   }
   const data = await store.load(id);
-  if (!data) return pv;
+  if (!data) return null;
   const l = await buildLedger({ ...data, now: new Date().toISOString() });
   return { ...l, days: l.days.map(withSig), source: "live", ...lastOf(data.samples) };
 }
