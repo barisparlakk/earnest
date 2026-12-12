@@ -53,3 +53,22 @@ export function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/**
+ * Percent change over the window that ends at `at`, from [ms, price] points such as CoinGecko's market_chart.
+ * Null when there is no point within `toleranceMs` of the window's start or of its end.
+ */
+export function changeOver(points: [number, number][], at: number, windowMs = 3_600_000, toleranceMs = 15 * 60_000): number | null {
+  const near = (target: number) => {
+    let best: [number, number] | null = null;
+    for (const p of points) {
+      if (p[0] > at || Math.abs(p[0] - target) > toleranceMs) continue;
+      if (!best || Math.abs(p[0] - target) < Math.abs(best[0] - target)) best = p;
+    }
+    return best;
+  };
+  const start = near(at - windowMs);
+  const end = near(at);
+  if (!start || !end || start === end || !start[1]) return null;
+  return Math.round((end[1] / start[1] - 1) * 1e6) / 1e4;
+}

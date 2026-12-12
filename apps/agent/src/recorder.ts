@@ -1,4 +1,4 @@
-import { canonicalJson, makerPosition, sha256Hex, type CexReading, type Contract, type LiquidityEvent, type PoolReading, type Sample, type WalletTrade } from "@earnest/core";
+import { canonicalJson, changeOver, makerPosition, sha256Hex, type CexReading, type Contract, type LiquidityEvent, type PoolReading, type Sample, type WalletTrade } from "@earnest/core";
 import type { StoreBackend } from "@earnest/core/store";
 import { CoinGecko, num } from "./coingecko";
 import { log } from "./paths";
@@ -107,13 +107,26 @@ export async function takeSample(cg: CoinGecko, c: Contract, events: LiquidityEv
 
   const ids = ["solana", "bitcoin", ...(c.token.coingeckoId ? [c.token.coingeckoId] : [])];
   const rows = await cg.markets(ids);
-  const ch = (id: string) => num(rows.find((r) => r.id === id)?.price_change_percentage_1h_in_currency);
+  // The markets list refreshes its 1h change only about once an hour, too coarse to tell a crash inside an hour.
+  // Measure the last 60 minutes from five-minute prices instead, and fall back to the list if that fails.
+  const nowMs = Date.parse(t);
+  const listed = (id: string) => num(rows.find((r) => r.id === id)?.price_change_percentage_1h_in_currency);
+  const [solH, btcH, tokenH] = await Promise.all(ids.map(async (id) => {
+    try {
+      const { prices } = await cg.chartRange(id, Math.floor(nowMs / 1000) - 80 * 60, Math.floor(nowMs / 1000));
+      return changeOver(prices, nowMs);
+    } catch { return null; }
+  }));
+  const ch = (id: string, measured: number | null | undefined) => measured ?? listed(id);
 
   const rawDigest = await sha256Hex(canonicalJson(cg.calls.slice(start)));
   cg.calls.splice(0, cg.calls.length); // keep memory flat; the digest is what matters
   return {
     id: `${c.id}:${t}`, contractId: c.id, t, cex, pools,
-    market: { solChange1hPct: ch("solana"), btcChange1hPct: ch("bitcoin"), tokenChange1hPct: c.token.coingeckoId ? ch(c.token.coingeckoId) : null },
+    market: {
+      solChange1hPct: ch("solana", solH), btcChange1hPct: ch("bitcoin", btcH),
+      tokenChange1hPct: c.token.coingeckoId ? ch(c.token.coingeckoId, tokenH) : null,
+    },
     source: "live", rawDigest,
   };
 }

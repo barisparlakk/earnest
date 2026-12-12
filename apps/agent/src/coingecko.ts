@@ -41,6 +41,13 @@ export class CoinGecko {
     }
   }
 
+  /** Prices between two unix times; under a day apart CoinGecko returns five-minute points. */
+  chartRange(coinId: string, fromSec: number, toSec: number) {
+    return this.get<{ prices: [number, number][] }>(`/coins/${encodeURIComponent(coinId)}/market_chart/range`, {
+      vs_currency: "usd", from: fromSec, to: toSec,
+    });
+  }
+
   /** Exchange tickers with ±2% depth (cost_to_move_up_usd / down). */
   tickers(coinId: string, exchangeIds: string[]) {
     return this.get<{ tickers: Ticker[] }>(`/coins/${encodeURIComponent(coinId)}/tickers`, {
