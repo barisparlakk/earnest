@@ -29,14 +29,14 @@ export function Overview({ v }: { v: View }) {
           </div>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", borderTop: "1px solid var(--rule-strong)", borderBottom: "1px solid var(--rule)" }}>
+        <div className="stat-tiles">
           {[
             { k: paidWord, v: usd(v.totals.paidUsd), sub: `${v.totals.settledDays} days settled` },
             { k: "Held in escrow", v: usd(v.totals.heldUsd), sub: "Founder can still release it", stamp: v.totals.heldUsd > 0 },
             { k: "Earned today so far", v: usd(v.totals.earnedOpenUsd), sub: today ? `of ${usd(today.judgment.dailyFeeUsd)}, at the rate so far` : "" },
             { k: "Readings", v: v.readings.toLocaleString("en-US"), sub: v.lastReadingAt ? `Last at ${fmtTime(v.lastReadingAt)}` : "Waiting for the first one" },
-          ].map((x, i) => (
-            <div key={x.k} style={{ padding: "20px 20px 22px", borderLeft: i ? "1px solid var(--rule)" : 0 }}>
+          ].map((x) => (
+            <div key={x.k} className="stat">
               <div className="small">{x.k}</div>
               <div className="figure num" style={{ fontSize: 34, margin: "6px 0 4px", color: x.stamp ? "var(--stamp)" : undefined }}>{x.v}</div>
               <div className="small">{x.sub}</div>
@@ -50,10 +50,10 @@ export function Overview({ v }: { v: View }) {
               <h2 className="h3" style={{ fontSize: 26, fontWeight: 420 }}>Today, {fmtDay(today.judgment.day, { day: "numeric", month: "long" })}</h2>
               <Link className="link small" href={`${base}/${today.judgment.day}`}>Open today&rsquo;s statement</Link>
             </div>
-            <div className="cert"><div className="cert-in" style={{ display: "grid", gridTemplateColumns: "minmax(200px, 280px) minmax(0, 1fr)", gap: "clamp(20px, 3vw, 48px)", alignItems: "center" }}>
-              <div style={{ position: "relative" }}>
+            <div className="cert"><div className="cert-in today-panel">
+              <div className="today-seal">
                 <Seal hours={sealHours(today.judgment.cells)} hash={today.sha256} size={280} animate label={`Today's seal so far: ${pct(today.judgment.score)} earned`} />
-                <div className="seal-center"><span className="figure" style={{ fontSize: 24 }}>{pct(today.judgment.score)}</span></div>
+                <div className="seal-center"><span className="seal-disc"><span className="figure" style={{ fontSize: 24 }}>{pct(today.judgment.score)}</span></span></div>
               </div>
               <div style={{ minWidth: 0 }}><LedgerGrid rows={ledgerRows(c, today.judgment)} /></div>
             </div></div>

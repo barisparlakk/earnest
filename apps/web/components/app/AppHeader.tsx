@@ -19,12 +19,12 @@ export function AppHeader({ contractId, sample, standin, tab }: { contractId: st
           <Link href="/app" className="navlink" style={{ fontSize: 15 }}>Contracts</Link>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          {sample && <span className="small" style={{ border: "1px dashed var(--rule-strong)", padding: "3px 10px" }}>Sample contract, preview data</span>}
-          {standin && !sample && <span className="small" style={{ border: "1px dashed var(--rule-strong)", padding: "3px 10px" }} title="A real token and pool. Its most active large liquidity provider stands in for the maker until a client's pool and wallets arrive.">Stand-in contract, live data</span>}
-          <Link href="/app/new" className="btn btn-line" style={{ minHeight: 38, padding: "0 14px", fontSize: 14.5 }}>New contract</Link>
+          {sample && <span className="small badge" title="Sample contract, preview data"><span className="long">Sample contract, preview data</span><span className="short">Sample, preview data</span></span>}
+          {standin && !sample && <span className="small badge" title="Stand-in contract, live data. A real token and pool. Its most active large liquidity provider stands in for the maker until a client's pool and wallets arrive."><span className="long">Stand-in contract, live data</span><span className="short">Stand-in, live data</span></span>}
+          <Link href="/app/new" className="btn btn-line" style={{ minHeight: 38, padding: "0 14px", fontSize: 14.5, whiteSpace: "nowrap" }}>New contract</Link>
         </div>
       </div>
-      <nav aria-label="Contract" className="wrap" style={{ display: "flex", gap: 26, overflowX: "auto" }}>
+      <nav aria-label="Contract" className="wrap tabs">
         {tabs.map((t) => (
           <Link key={t.k} href={t.href} aria-current={tab === t.k ? "page" : undefined}
             style={{ textDecoration: "none", padding: "10px 0 12px", fontSize: 15, fontWeight: tab === t.k ? 600 : 450, color: tab === t.k ? "var(--ink)" : "var(--quiet)", borderBottom: tab === t.k ? "2px solid var(--ink)" : "2px solid transparent", whiteSpace: "nowrap" }}>
