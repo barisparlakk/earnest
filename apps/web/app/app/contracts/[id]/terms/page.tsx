@@ -56,6 +56,12 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
             <div className="specimen" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <span className="small">sha256 of these terms, written on chain when the contract opened</span>
               <span className="code">{termsHash}</span>
+              {c.escrow.termsTx && (
+                <span className="small">
+                  Written on chain when the contract opened:{" "}
+                  <a className="link" href={`https://explorer.solana.com/tx/${c.escrow.termsTx}${c.escrow.network === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">view the transaction</a>
+                </span>
+              )}
             </div>
           </section>
         </div>
