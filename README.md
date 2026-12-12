@@ -9,14 +9,14 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
 ## Try it
 
 - **Two live contracts.** No client's pool has arrived yet, so two real Solana tokens stand in, labelled as stand-ins everywhere. Earnest reads both from CoinGecko every 2 to 9 minutes and pays each closed day on Solana devnet.
-  - [EAR-0004](https://earnest-rust.vercel.app/app/contracts/EAR-0004), Metaplex (MPLX) on Coinbase Exchange and Bybit: spread and ±2% depth in each order book, with terms set close to what the books show, so a thin or wide hour is a breach.
+  - [EAR-0005](https://earnest-rust.vercel.app/app/contracts/EAR-0005), Metaplex (MPLX) on Coinbase Exchange and Bybit: spread and ±2% depth in each order book. The terms come from the thinnest and widest the books showed while the contract was set up, so an hour thinner or wider than usual is a breach.
   - [EAR-0003](https://earnest-rust.vercel.app/app/contracts/EAR-0003), RINGS/SOL on Meteora DAMM v2: only liquidity added from the maker's wallet counts. The pool's most active large liquidity provider, which changed its position 330 times in the two weeks before the contract opened, plays the maker.
 - **A day with breaches.** The sample contract is generated data, labelled as such, built to show every rule at work. Open its [statement for 11 December](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11): hour by hour, two breaches, an excuse that didn't hold up, the founder's decision, and the memo written with the payment. "Check the hash in your browser" recomputes the evidence hash.
 - **The voice calls.** On the sample's [Calls page](https://earnest-rust.vercel.app/app/contracts/EAR-0001/calls), start the call to the maker about the breach, or to the founder about the hold, and play that side at your microphone. What is said is checked against the data and changes the day's pay on screen. On the public site, live contracts don't take calls or decisions; the sample does, and what you record on it stays with your browser, so the next visitor sees the sample as it was.
 - **On chain (devnet).**
   - Escrow vault: [`3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j`](https://explorer.solana.com/address/3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j?cluster=devnet)
-  - Terms hashes, written when each contract opened: [EAR-0004](https://explorer.solana.com/tx/36PvNZ4on2AZa5JGFnMXqeWh3tZX9KxBPLVKWgB1BoxsNaJTLooMci7Mb97yHRYpAMkvqftRMNFUBiYVNC7CoV1x?cluster=devnet), [EAR-0003](https://explorer.solana.com/tx/4ieRqfL5WSHCx9tJ1EQwsPF8Rtg3GLp6fr3xGxyvVLXYM9sJsFzL1AE87jXsDzDKASMUtNAM3sMQJqcTeaRTQhQw?cluster=devnet)
-  - Daily payments with their evidence memo: [EAR-0004 payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0004/payouts) and [EAR-0003 payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0003/payouts). Each day is paid after it closes at 00:00 UTC; the first payments are for 12 December.
+  - Terms hashes, written when each contract opened: [EAR-0005](https://explorer.solana.com/tx/3M2Uz1YgrxteEzYZXqdmDCrfMwJfFLCP4FdSabnBFB5cDabYZ8WVabAQStGG96ENmyku5uVFbj1wejjJyA99ZFi6?cluster=devnet), [EAR-0003](https://explorer.solana.com/tx/4ieRqfL5WSHCx9tJ1EQwsPF8Rtg3GLp6fr3xGxyvVLXYM9sJsFzL1AE87jXsDzDKASMUtNAM3sMQJqcTeaRTQhQw?cluster=devnet)
+  - Daily payments with their evidence memo: [EAR-0005 payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0005/payouts) and [EAR-0003 payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0003/payouts). Each day is paid after it closes at 00:00 UTC; the first payments are for 12 December.
   - An earlier stand-in, [EAR-0002](https://earnest-rust.vercel.app/app/contracts/EAR-0002) on a token with no exchange books, ran for 12 December and is retired; that day is still paid.
 - **Locally, with no keys.** `pnpm install && pnpm dev` opens the site with the sample contract. Recording live data needs a CoinGecko key, and settling needs a funded devnet vault (see Running it).
 
@@ -76,7 +76,7 @@ CoinGecko is where every number Earnest judges comes from. The agent calls the P
 | SOL, BTC and the token's one-hour moves, to tell a market-wide crash from a maker failure, measured from five-minute prices over the last hour (the markets list's own 1h figure refreshes only about hourly, so it is the fallback) | `/coins/{id}/market_chart/range`, `/coins/markets` | Every reading |
 | The maker's sales of the token, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` | Every 30 minutes |
 | A live stand-in contract before a client's pool arrives: Solana pools with real depth, then the most active large liquidity provider | `/onchain/pools/megafilter`, `/onchain/networks/solana/dexes`, `/onchain/networks/solana/tokens/{mint}/pools`, `/coins/solana/contract/{mint}` | `pnpm earnest standin` |
-| A stand-in on order books: the token's Solana mint, then the two exchanges CoinGecko rates green with the deepest USD books | `/coins/{id}`, `/coins/{id}/tickers` with `depth=true` | `pnpm earnest standin --books <id>` |
+| A stand-in on order books: the token's Solana mint, then two exchanges' USD books (named, or the two CoinGecko rates green with the most depth), read five times to set the terms | `/coins/{id}`, `/coins/{id}/tickers` with `depth=true` | `pnpm earnest standin --books <id>` |
 
 Readings are taken every 2 to 9 minutes at random, so liquidity that appears only for a scheduled snapshot doesn't count. Exchange outages are checked the same way: when a maker blames one on a call, the agent looks at whether that exchange's CoinGecko tickers stayed fresh in the window.
 
@@ -85,7 +85,7 @@ Wherever the app shows CoinGecko data it credits CoinGecko with its logo, linked
 ## How Solana is used
 
 - **Escrow vault.** The month's fee sits in USDC in a vault on Solana devnet. The agent holds the vault key (`apps/agent/src/escrow.ts`).
-- **Terms on chain.** When a contract opens, `pnpm earnest escrow open` writes the sha256 of its terms in a memo (`earnest:v1 EAR-0004 terms sha256=…`). Neither side can change the terms quietly afterwards. The terms page links the transaction.
+- **Terms on chain.** When a contract opens, `pnpm earnest escrow open` writes the sha256 of its terms in a memo (`earnest:v1 EAR-0005 terms sha256=…`). Neither side can change the terms quietly afterwards. The terms page links the transaction.
 - **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=…`). The payment and its evidence can't be separated. The payouts page links every transaction on the explorer.
 - **Held money.** What wasn't earned stays in the vault. The founder can release it later in a top-up transaction, and the rest goes back to the team when the term ends.
 - **Solana market data.** The pools are Solana DEX pools (PumpSwap and Meteora DAMM v2), read from mainnet through CoinGecko. All writes go to devnet; no real money moves.
@@ -116,7 +116,7 @@ pnpm test                # judgment, ledger and store tests
 
 ### Going live
 
-No client yet? `pnpm earnest standin [mint]` sets up a stand-in contract on a real PumpSwap or Meteora DAMM v2 pool, with the pool's most active large liquidity provider playing the maker and terms set a little below what the market shows now. `pnpm earnest standin --books <coingecko id>` does the same for a token listed on exchanges, judged on the two order books CoinGecko rates green with the most depth. Stand-ins are labelled as such everywhere, and their devnet pay goes to a local key, never to a real wallet. `pnpm earnest contract retire <id> <day> <reason>` stops one from that day on; earlier days are still paid.
+No client yet? `pnpm earnest standin [mint]` sets up a stand-in contract on a real PumpSwap or Meteora DAMM v2 pool, with the pool's most active large liquidity provider playing the maker and terms set a little below what the market shows now. `pnpm earnest standin --books <coingecko id> [exchange ids]` does the same for a token listed on exchanges, judged on two order books: the ones named, or the two CoinGecko rates green with the most depth. It reads the books five times over five minutes and sets the terms from the thinnest and widest they showed. A contract id that was ever written on chain is never given to another contract. Stand-ins are labelled as such everywhere, and their devnet pay goes to a local key, never to a real wallet. `pnpm earnest contract retire <id> <day> <reason>` stops one from that day on; earlier days are still paid.
 
 ```bash
 pnpm earnest discover <token mint>      # the token's pools and their largest liquidity providers
