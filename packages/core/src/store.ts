@@ -192,8 +192,11 @@ export class SupabaseStore implements StoreBackend {
           method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
         });
       } catch (e) {
+        // fetch rejects with a TypeError when the network fails. Anything else is not ours to retry or rename:
+        // Next.js throws from inside fetch to switch a page to per-request rendering, and must get that back.
+        if (!(e instanceof TypeError)) throw e;
         if (attempt < this.retries) { await this.wait(attempt); continue; }
-        throw new Error(`Supabase ${what}: network error: ${(e as Error).message}`);
+        throw new Error(`Supabase ${what}: network error: ${e.message}`);
       }
       if (res.ok) {
         const text = await res.text();

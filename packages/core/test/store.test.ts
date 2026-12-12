@@ -213,6 +213,16 @@ describe("SupabaseStore", () => {
     expect(tries).toBe(3);
     expect((e2 as Error).message.length).toBeLessThan(400);
   });
+
+  it("passes on errors fetch throws that aren't network failures, untouched and without retrying", async () => {
+    class DynamicServerError extends Error { digest = "DYNAMIC_SERVER_USAGE"; }
+    const signal = new DynamicServerError("Dynamic server usage");
+    let n = 0;
+    const framework = (async () => { n++; throw signal; }) as unknown as typeof fetch;
+    const s = new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "k", fetch: framework, retryDelayMs: 0 });
+    expect(await s.read(c.id, "calls").catch((e: unknown) => e)).toBe(signal);
+    expect(n).toBe(1);
+  });
 });
 
 describe("openStore", () => {
