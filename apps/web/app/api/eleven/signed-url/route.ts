@@ -1,5 +1,12 @@
-/** Hands the browser a short-lived ElevenLabs session URL, so the API key stays on the server. */
+import { guard } from "@/lib/guard";
+
+/**
+ * Hands the browser a short-lived ElevenLabs session URL, so the API key stays on the server. Only for this
+ * site's own pages, and a few calls per visitor, since each call spends credit.
+ */
 export async function GET(req: Request) {
+  const stop = await guard(req, "call");
+  if (stop) return stop;
   const kind = new URL(req.url).searchParams.get("kind") === "founder" ? "founder" : "maker";
   const key = process.env.ELEVENLABS_API_KEY;
   const agentId = kind === "founder" ? process.env.ELEVENLABS_FOUNDER_AGENT_ID : process.env.ELEVENLABS_MAKER_AGENT_ID;

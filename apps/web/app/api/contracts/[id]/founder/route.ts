@@ -1,13 +1,16 @@
 import type { FounderChoice, FounderDecision } from "@earnest/core";
 import { usd } from "@/lib/data";
 import { LIVE_LOCKED, NO_CONTRACT, bad, newId, storeFor } from "@/lib/write";
+import { guard, readJson } from "@/lib/guard";
 
 const CHOICES: FounderChoice[] = ["approve_hold", "release_full", "release_pct"];
 
 /** Records the founder's decision on a hold. Held money stays in escrow either way until released. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const b = await req.json().catch(() => null);
+  const stop = await guard(req, "write");
+  if (stop) return stop;
+  const b = await readJson(req);
   if (!b || typeof b.day !== "string" || !CHOICES.includes(b.choice)) return bad("day and a valid choice are required");
   const w = await storeFor(id);
   if (!w) return bad(NO_CONTRACT, 404);

@@ -2,10 +2,13 @@ import type { Contract } from "@earnest/core";
 import { openStore } from "@earnest/core/store";
 import { DATA_DIR } from "@/lib/data";
 import { bad } from "@/lib/write";
+import { guard, readJson } from "@/lib/guard";
 
 /** Saves a new contract where the agent picks it up: the shared Supabase store, or the data folder next to the agent. */
 export async function POST(req: Request) {
-  const c = (await req.json().catch(() => null)) as Contract | null;
+  const stop = await guard(req, "write");
+  if (stop) return stop;
+  const c = (await readJson(req)) as Contract | null;
   if (!c || !/^[A-Z]{2,5}-[0-9]{3,6}$/.test(c.id ?? "")) return bad("A contract with a valid id is required");
   if (!c.venues?.cex?.length && !c.venues?.pools?.length) return bad("Add at least one exchange or pool");
   const store = openStore(DATA_DIR);

@@ -1,13 +1,16 @@
 import type { ExplanationCategory, MakerExplanation } from "@earnest/core";
 import { usd } from "@/lib/data";
 import { LIVE_LOCKED, NO_CONTRACT, bad, clampHour, newId, storeFor } from "@/lib/write";
+import { guard, readJson } from "@/lib/guard";
 
 const CATEGORIES: ExplanationCategory[] = ["exchange_outage", "market_move", "maintenance", "mistake", "other"];
 
 /** Records the maker's explanation for a breach, re-judges the day and says what changed. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const b = await req.json().catch(() => null);
+  const stop = await guard(req, "write");
+  if (stop) return stop;
+  const b = await readJson(req);
   if (!b || typeof b.day !== "string" || typeof b.statement !== "string") return bad("day and statement are required");
   const category = CATEGORIES.includes(b.category) ? (b.category as ExplanationCategory) : "other";
   const w = await storeFor(id);
