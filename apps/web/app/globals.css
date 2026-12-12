@@ -124,8 +124,9 @@ a { color: inherit; }
 }
 @media (max-width: 520px) {
   .hours-split { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .hours-half > .hours { gap: 1px; }
-  .ledger .hcell, .ledger-compact .hcell { height: 24px; }
+  .hours-half > .hours { gap: 2px; }
+  /* Twelve to a row on a phone: about 27px wide, so the height carries the tap target. */
+  .ledger .hcell, .ledger-compact .hcell { height: 40px; }
 }
 
 .rule { border: 0; border-top: 1px solid var(--rule); margin: 0; }
