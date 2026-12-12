@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Microprint } from "@/components/Microprint";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { TableScroll } from "@/components/TableScroll";
 import { getPreview } from "@/lib/data";
 
 export const metadata: Metadata = {
@@ -66,40 +67,44 @@ export default async function Docs() {
             <section id="contract">
               <h2 className="h2">The contract</h2>
               <p>A contract is a JSON document. The parts both sides agreed to are hashed when it opens, and that hash goes on chain, so the terms each day was judged by can always be checked.</p>
-              <table className="plain">
-                <thead><tr><th style={{ width: "34%" }}>Field</th><th>Meaning</th></tr></thead>
-                <tbody>
-                  <tr><td className="code">term.monthlyFeeUsd</td><td>The retainer. The daily fee is monthly × 12 ÷ 365.</td></tr>
-                  <tr><td className="code">venues.cex[].maxSpreadPct</td><td>Highest bid-ask spread allowed on that exchange, in percent.</td></tr>
-                  <tr><td className="code">venues.cex[].minDepthUsd</td><td>Least money it must take to move the price 2%, on the thinner side.</td></tr>
-                  <tr><td className="code">venues.pools[].minMakerLiquidityUsd</td><td>Least value the maker&rsquo;s own wallets keep in that pool.</td></tr>
-                  <tr><td className="code">maker.wallets</td><td>Wallets whose adds, removes and trades count as the maker&rsquo;s.</td></tr>
-                  <tr><td className="code">loan.maxNetSellPerDay</td><td>Loaned tokens the maker may sell net in a day.</td></tr>
-                  <tr><td className="code">weights</td><td>Weight of spread, depth and pool in the day&rsquo;s score.</td></tr>
-                  <tr><td className="code">rules.graceHoursPerMonth</td><td>Maintenance hours the maker may claim each month.</td></tr>
-                  <tr><td className="code">rules.founderApprovalHoldPct</td><td>Holding back more than this share of a day needs the founder&rsquo;s yes.</td></tr>
-                  <tr><td className="code">rules.marketCrashPct</td><td>A one-hour drop in SOL or BTC this large excuses the hour.</td></tr>
-                  <tr><td className="code">rules.staleMinutes</td><td>An exchange whose last trade is older than this counts as down.</td></tr>
-                  <tr><td className="code">rules.edgeMinutes</td><td>Window around the top of the hour used by the snapshot check.</td></tr>
-                  <tr><td className="code">escrow.vault, usdcMint, scale</td><td>Where the fee is held, the USDC mint, and on-chain units per contract dollar.</td></tr>
-                </tbody>
-              </table>
+              <TableScroll label="Contract fields">
+                <table className="plain">
+                  <thead><tr><th style={{ width: "34%" }}>Field</th><th>Meaning</th></tr></thead>
+                  <tbody>
+                    <tr><td className="code">term.monthlyFeeUsd</td><td>The retainer. The daily fee is monthly × 12 ÷ 365.</td></tr>
+                    <tr><td className="code">venues.cex[].maxSpreadPct</td><td>Highest bid-ask spread allowed on that exchange, in percent.</td></tr>
+                    <tr><td className="code">venues.cex[].minDepthUsd</td><td>Least money it must take to move the price 2%, on the thinner side.</td></tr>
+                    <tr><td className="code">venues.pools[].minMakerLiquidityUsd</td><td>Least value the maker&rsquo;s own wallets keep in that pool.</td></tr>
+                    <tr><td className="code">maker.wallets</td><td>Wallets whose adds, removes and trades count as the maker&rsquo;s.</td></tr>
+                    <tr><td className="code">loan.maxNetSellPerDay</td><td>Loaned tokens the maker may sell net in a day.</td></tr>
+                    <tr><td className="code">weights</td><td>Weight of spread, depth and pool in the day&rsquo;s score.</td></tr>
+                    <tr><td className="code">rules.graceHoursPerMonth</td><td>Maintenance hours the maker may claim each month.</td></tr>
+                    <tr><td className="code">rules.founderApprovalHoldPct</td><td>Holding back more than this share of a day needs the founder&rsquo;s yes.</td></tr>
+                    <tr><td className="code">rules.marketCrashPct</td><td>A one-hour drop in SOL or BTC this large excuses the hour.</td></tr>
+                    <tr><td className="code">rules.staleMinutes</td><td>An exchange whose last trade is older than this counts as down.</td></tr>
+                    <tr><td className="code">rules.edgeMinutes</td><td>Window around the top of the hour used by the snapshot check.</td></tr>
+                    <tr><td className="code">escrow.vault, usdcMint, scale</td><td>Where the fee is held, the USDC mint, and on-chain units per contract dollar.</td></tr>
+                  </tbody>
+                </table>
+              </TableScroll>
               <p>The sample contract uses {c.rules.marketCrashPct}% for a crash, {c.rules.staleMinutes} minutes for staleness, {c.rules.graceHoursPerMonth} grace hours a month and a {c.rules.founderApprovalHoldPct}% founder threshold. You can write one in the <Link href="/app/new" className="link">contract setup</Link> form.</p>
             </section>
 
             <section id="readings">
               <h2 className="h2">Readings</h2>
               <p>The recorder waits a random 2 to 9 minutes between readings, so nobody can tell when the next one comes. Each reading stores the parsed values and a sha256 of the raw API responses behind them.</p>
-              <table className="plain">
-                <thead><tr><th style={{ width: "38%" }}>CoinGecko endpoint</th><th>Used for</th></tr></thead>
-                <tbody>
-                  <tr><td className="code">/coins/&#123;id&#125;/tickers?depth=true</td><td>Spread, cost to move 2% up and down, stale and anomaly flags, last trade time</td></tr>
-                  <tr><td className="code">/onchain/…/pools/&#123;pool&#125;/liquidity_events</td><td>Every add and remove with the wallet that sent it. The maker&rsquo;s position is rebuilt from these.</td></tr>
-                  <tr><td className="code">/onchain/…/pools/&#123;pool&#125;</td><td>Reserves and prices, to value the maker&rsquo;s position at each reading</td></tr>
-                  <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes</td></tr>
-                  <tr><td className="code">/coins/markets</td><td>SOL and BTC one-hour change, to tell a crash from a failure</td></tr>
-                </tbody>
-              </table>
+              <TableScroll label="CoinGecko endpoints">
+                <table className="plain">
+                  <thead><tr><th style={{ width: "38%" }}>CoinGecko endpoint</th><th>Used for</th></tr></thead>
+                  <tbody>
+                    <tr><td className="code">/coins/&#123;id&#125;/tickers?depth=true</td><td>Spread, cost to move 2% up and down, stale and anomaly flags, last trade time</td></tr>
+                    <tr><td className="code">/onchain/…/pools/&#123;pool&#125;/liquidity_events</td><td>Every add and remove with the wallet that sent it. The maker&rsquo;s position is rebuilt from these.</td></tr>
+                    <tr><td className="code">/onchain/…/pools/&#123;pool&#125;</td><td>Reserves and prices, to value the maker&rsquo;s position at each reading</td></tr>
+                    <tr><td className="code">/onchain/…/wallets/&#123;wallet&#125;/trades</td><td>The maker&rsquo;s buys and sells of the token, every 30 minutes</td></tr>
+                    <tr><td className="code">/coins/markets</td><td>SOL and BTC one-hour change, to tell a crash from a failure</td></tr>
+                  </tbody>
+                </table>
+              </TableScroll>
               <p>Wallet attribution of liquidity works on Solana pools where CoinGecko reports the sender of each event, which today means PumpSwap and Meteora DAMM v2.</p>
             </section>
 
@@ -171,16 +176,18 @@ pnpm agent                      # record, judge and settle, until you stop it`}<
 
             <section id="api">
               <h2 className="h2">API</h2>
-              <table className="plain">
-                <thead><tr><th style={{ width: "44%" }}>Route</th><th>Does</th></tr></thead>
-                <tbody>
-                  <tr><td className="code">POST /api/contracts</td><td>Saves a new contract</td></tr>
-                  <tr><td className="code">POST /api/contracts/&#123;id&#125;/explanations</td><td>Records a maker explanation, re-judges the day, returns pay before and after</td></tr>
-                  <tr><td className="code">POST /api/contracts/&#123;id&#125;/founder</td><td>Records the founder&rsquo;s decision on a hold</td></tr>
-                  <tr><td className="code">POST /api/contracts/&#123;id&#125;/calls</td><td>Saves a call transcript</td></tr>
-                  <tr><td className="code">GET /api/eleven/signed-url?kind=maker|founder</td><td>Short-lived URL to start a voice call</td></tr>
-                </tbody>
-              </table>
+              <TableScroll label="API routes">
+                <table className="plain">
+                  <thead><tr><th style={{ width: "44%" }}>Route</th><th>Does</th></tr></thead>
+                  <tbody>
+                    <tr><td className="code">POST /api/contracts</td><td>Saves a new contract</td></tr>
+                    <tr><td className="code">POST /api/contracts/&#123;id&#125;/explanations</td><td>Records a maker explanation, re-judges the day, returns pay before and after</td></tr>
+                    <tr><td className="code">POST /api/contracts/&#123;id&#125;/founder</td><td>Records the founder&rsquo;s decision on a hold</td></tr>
+                    <tr><td className="code">POST /api/contracts/&#123;id&#125;/calls</td><td>Saves a call transcript</td></tr>
+                    <tr><td className="code">GET /api/eleven/signed-url?kind=maker|founder</td><td>Short-lived URL to start a voice call</td></tr>
+                  </tbody>
+                </table>
+              </TableScroll>
             </section>
 
             <section id="limits">

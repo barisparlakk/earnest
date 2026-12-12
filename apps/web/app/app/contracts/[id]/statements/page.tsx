@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { Seal } from "@/components/Seal";
+import { TableScroll } from "@/components/TableScroll";
 import { fmtDay, getView, pct, sealHours, usd } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -17,25 +18,27 @@ export default async function Statements({ params }: { params: Promise<{ id: str
       <AppHeader contractId={v.contract.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="statements" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={v.contract} />
-        <table className="plain">
-          <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Paid</th><th>Held</th><th>Breaches</th><th>State</th></tr></thead>
-          <tbody>
-            {[...v.days].reverse().map((d) => {
-              const j = d.judgment;
-              return (
-                <tr key={j.day}>
-                  <td><Seal hours={sealHours(j.cells)} hash={d.sha256} size={48} reveal={false} label="" /></td>
-                  <td><Link className="link" href={`${base}/${j.day}`}>{fmtDay(j.day)}</Link></td>
-                  <td className="num">{pct(j.score)}</td>
-                  <td className="num">{usd(j.payUsd)}</td>
-                  <td className="num" style={{ color: j.heldUsd > 0 ? "var(--stamp)" : undefined }}>{usd(j.heldUsd)}</td>
-                  <td className="num">{j.breaches.length || "None"}</td>
-                  <td>{WORD[j.status]}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <TableScroll label="Statements, one row per day">
+          <table className="plain">
+            <thead><tr><th style={{ width: 64 }} /><th>Day</th><th>Earned</th><th>Paid</th><th>Held</th><th>Breaches</th><th>State</th></tr></thead>
+            <tbody>
+              {[...v.days].reverse().map((d) => {
+                const j = d.judgment;
+                return (
+                  <tr key={j.day}>
+                    <td><div style={{ width: 48 }}><Seal hours={sealHours(j.cells)} hash={d.sha256} size={48} reveal={false} label="" /></div></td>
+                    <td style={{ whiteSpace: "nowrap" }}><Link className="link" href={`${base}/${j.day}`}>{fmtDay(j.day)}</Link></td>
+                    <td className="num">{pct(j.score)}</td>
+                    <td className="num">{usd(j.payUsd)}</td>
+                    <td className="num" style={{ color: j.heldUsd > 0 ? "var(--stamp)" : undefined }}>{usd(j.heldUsd)}</td>
+                    <td className="num">{j.breaches.length || "None"}</td>
+                    <td>{WORD[j.status]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
       </main>
     </>
   );
