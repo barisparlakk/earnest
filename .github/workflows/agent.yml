@@ -1,9 +1,11 @@
 name: Agent
 
 # The always-on agent: readings every 2 to 9 minutes at random, trade history every 30 minutes,
-# and the day's USDC payment on devnet once a day closes. Each run lasts five and a half hours.
-# The schedule fires every two hours, so a run is always queued behind the current one and starts
-# as soon as it stops. A newer queued run replaces an older one, which then shows as cancelled.
+# and the day's USDC payment on devnet once a day closes. Each run lasts five and a half hours and
+# queues the next one as it ends, so the agent doesn't depend on GitHub's schedule, which can skip
+# or delay runs. The schedule stays as a fallback. A newer queued run replaces an older one, which
+# then shows as cancelled. A run that stops within ten minutes queues nothing, so a broken secret
+# or a bad commit doesn't loop.
 on:
   schedule:
     - cron: "17 */2 * * *"
@@ -15,6 +17,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   agent:
@@ -38,6 +41,8 @@ jobs:
           umask 077
           mkdir -p keys
           printf '%s' "$VAULT_KEY" > keys/vault.json
+      - name: Note the start time
+        run: date +%s > "$RUNNER_TEMP/started"
       - name: Run the agent
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
@@ -49,3 +54,15 @@ jobs:
       - name: Remove the vault key
         if: always()
         run: rm -f keys/vault.json
+      - name: Queue the next run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          started=$(cat "$RUNNER_TEMP/started" 2>/dev/null || date +%s)
+          ran=$(( $(date +%s) - started ))
+          if [ "$ran" -lt 600 ]; then
+            echo "The agent ran for ${ran}s, too short to be healthy. Not queueing another run."
+            exit 0
+          fi
+          gh workflow run agent.yml --ref "${{ github.ref_name }}" --repo "${{ github.repository }}"
