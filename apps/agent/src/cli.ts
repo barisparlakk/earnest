@@ -156,7 +156,7 @@ async function main() {
       const c = await createStandin(store, sub);
       console.log(`\nSaved ${c.id}: ${c.label}`);
       console.log(`  pool       ${c.venues.pools[0].address}`);
-      console.log(`  maker      ${c.maker.wallets[0]} (the pool's largest net provider, a real wallet)`);
+      console.log(`  maker      ${c.maker.wallets[0]} (a real wallet: the pool's most active large liquidity provider)`);
       console.log(`  pool term  at least $${c.venues.pools[0].minMakerLiquidityUsd.toLocaleString("en-US")} of that wallet's liquidity`);
       for (const v of c.venues.cex) console.log(`  ${v.exchangeName.padEnd(10)} spread under ${v.maxSpreadPct}%, ±2% depth at least $${v.minDepthUsd.toLocaleString("en-US")}`);
       if (!c.venues.cex.length) console.log("  no exchange listing with depth, so pool terms only");

@@ -20,7 +20,7 @@ export function AppHeader({ contractId, sample, standin, tab }: { contractId: st
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           {sample && <span className="small" style={{ border: "1px dashed var(--rule-strong)", padding: "3px 10px" }}>Sample contract, preview data</span>}
-          {standin && !sample && <span className="small" style={{ border: "1px dashed var(--rule-strong)", padding: "3px 10px" }} title="A real token and pool. Its largest liquidity provider stands in for the maker until a client's pool and wallets arrive.">Stand-in contract, live data</span>}
+          {standin && !sample && <span className="small" style={{ border: "1px dashed var(--rule-strong)", padding: "3px 10px" }} title="A real token and pool. Its most active large liquidity provider stands in for the maker until a client's pool and wallets arrive.">Stand-in contract, live data</span>}
           <Link href="/app/new" className="btn btn-line" style={{ minHeight: 38, padding: "0 14px", fontSize: 14.5 }}>New contract</Link>
         </div>
       </div>

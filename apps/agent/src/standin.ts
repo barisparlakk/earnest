@@ -1,7 +1,7 @@
 import { Keypair } from "@solana/web3.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addDays, dayOf, DEVNET_USDC, topProviders, type CexVenueKpi, type Contract, type LiquidityEvent } from "@earnest/core";
+import { addDays, dayOf, DEVNET_USDC, makerPosition, topProviders, type CexVenueKpi, type Contract, type LiquidityEvent } from "@earnest/core";
 import type { Store } from "@earnest/core/store";
 import { CoinGecko, num, type Ticker } from "./coingecko";
 import { initVault } from "./escrow";
@@ -10,13 +10,16 @@ import { takeSample } from "./recorder";
 
 /**
  * A real token, a real pool and a real liquidity provider, standing in for a client until the team's
- * own pool and wallets arrive. The pool's largest net provider plays the maker. Terms are set a little
+ * own pool and wallets arrive. The most active large liquidity provider plays the maker. Terms are set a little
  * below what the market shows right now, so the contract is demanding but meetable. Clearly labelled.
  */
 type Rel = Record<string, { data?: { id: string } | null }>;
 type PoolRow = {
   id: string;
-  attributes: { address: string; name?: string; reserve_in_usd?: string | null; volume_usd?: Record<string, string | null> };
+  attributes: {
+    address: string; name?: string; reserve_in_usd?: string | null; volume_usd?: Record<string, string | null>;
+    base_token_price_usd?: string | null; quote_token_price_usd?: string | null; pool_created_at?: string | null;
+  };
   relationships?: Rel;
 };
 const WANT_DEX = /pump.?swap|damm/i;
@@ -118,20 +121,39 @@ export async function createStandin(store: Store, mintArg?: string): Promise<Con
   }
 
   // 2. The first pool with a liquidity provider big enough to play the maker, who isn't the whole pool.
+  //    Ranked by what each wallet holds now, among wallets that touched the pool in the last two weeks:
+  //    a maker manages its position. Pools whose history CoinGecko doesn't cover from the start are
+  //    skipped, because older adds would be invisible and the maker's position understated.
   let chosen: { pool: PoolRow; wallet: string } | undefined;
+  const now = new Date().toISOString();
+  const recent = new Date(Date.now() - 14 * 86_400_000).toISOString();
   for (const p of candidates) {
-    const ev = await poolEvents(cg, p.attributes.address, 20).catch(() => [] as LiquidityEvent[]);
-    const providers = topProviders(ev, p.attributes.address, 50);
-    const top = providers[0];
-    const net = top ? top.addedUsd - top.removedUsd : 0;
+    const addr = p.attributes.address;
+    const ev = (await poolEvents(cg, addr, 40).catch(() => [] as LiquidityEvent[])).sort((a, b) => a.t.localeCompare(b.t));
+    const created = p.attributes.pool_created_at ? new Date(p.attributes.pool_created_at).getTime() : NaN;
+    const complete = !ev.length || !Number.isFinite(created) || new Date(ev[0].t).getTime() - created < 2 * 86_400_000;
+    const bp = num(p.attributes.base_token_price_usd) ?? 0;
+    const qp = num(p.attributes.quote_token_price_usd) ?? 0;
     const reserve = num(p.attributes.reserve_in_usd) ?? 0;
-    log(`${p.attributes.name ?? p.attributes.address}: ${ev.length} events from ${providers.length} wallets, largest provider net $${Math.round(net).toLocaleString("en-US")}`);
-    if (top && net >= 5_000 && providers.length >= 3 && (!reserve || net <= reserve * 0.5)) { chosen = { pool: p, wallet: top.wallet }; break; }
+    const providers = topProviders(ev, addr, 1000);
+    const recentCount = new Map<string, number>();
+    for (const e of ev) if (e.t >= recent) recentCount.set(e.wallet, (recentCount.get(e.wallet) ?? 0) + 1);
+    const held = providers
+      .filter((w) => recentCount.has(w.wallet))
+      .map((w) => ({ wallet: w.wallet, usd: makerPosition(ev, [w.wallet], addr, now, bp, qp).usd, moves: recentCount.get(w.wallet) ?? 0 }));
+    const largest = Math.max(0, ...held.map((h) => h.usd));
+    // Of the wallets big enough to matter but not the whole pool, the one that manages its position most.
+    const top = held
+      .filter((h) => h.usd >= 5_000 && (!reserve || h.usd <= reserve * 0.5))
+      .sort((a, b) => b.moves - a.moves || b.usd - a.usd)[0];
+    log(`${p.attributes.name ?? addr}: ${ev.length} events from ${providers.length} wallets${complete ? "" : " (history starts after the pool was made, skipped)"}, largest active position $${Math.round(largest).toLocaleString("en-US")}${top ? `, most active large LP holds $${Math.round(top.usd).toLocaleString("en-US")} after ${top.moves} changes in two weeks` : ""}`);
+    if (!complete || !top) continue;
+    if (providers.length >= 3) { chosen = { pool: p, wallet: top.wallet }; break; }
   }
-  if (!chosen) throw new Error("None of these pools has a provider with at least $5,000 net added in recent events. Try another token: pnpm earnest standin <mint>");
+  if (!chosen) throw new Error("None of these pools has a wallet active in the last two weeks that holds at least $5,000 of liquidity now. Try another token: pnpm earnest standin <mint>");
 
   const pool = chosen.pool;
-  const mint = tokenAddr(pool.relationships?.base_token?.data?.id) ?? mintArg ?? "";
+  const mint = mintArg ?? tokenAddr(pool.relationships?.base_token?.data?.id) ?? "";
   const dex = pool.relationships?.dex?.data?.id ?? "pumpswap";
   const dexName = /pump/i.test(dex) ? "PumpSwap" : "Meteora DAMM v2";
 
@@ -188,7 +210,7 @@ export async function createStandin(store: Store, mintArg?: string): Promise<Con
     token: { symbol, name, mint, coingeckoId },
     team: { name: `${name} (stand-in, not a client)`, founderName: "Founder" },
     maker: {
-      name: "Largest LP (stand-in)",
+      name: "Active LP (stand-in)",
       deskContact: "Played by you on the demo call",
       wallets: [chosen.wallet],
       payoutWallet: payKp.publicKey.toBase58(),
