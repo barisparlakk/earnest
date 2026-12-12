@@ -59,6 +59,8 @@ export interface Contract {
     vault: string; // vault authority public key
     /** On-chain units per contract USD. Devnet runs scaled down (0.001 = $1,000 becomes 1 USDC). */
     scale: number;
+    /** The transaction whose memo carries the terms hash, once `escrow open` has run. Not part of the terms. */
+    termsTx?: string;
   };
 }
 

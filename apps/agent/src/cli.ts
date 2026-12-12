@@ -113,9 +113,14 @@ async function main() {
         const c = pick(rest[0]);
         console.log(await balances(c));
       } else if (sub === "open") {
-        const c = pick(rest[0]);
+        const c = pick(rest.find((x) => !x.startsWith("--")));
         const h = await sha256Hex(canonicalJson(contractTerms(c)));
+        if (c.escrow.termsTx && !rest.includes("--again")) {
+          console.log(`Already open: https://explorer.solana.com/tx/${c.escrow.termsTx}?cluster=devnet (run with --again to write the hash again)`);
+          return;
+        }
         const sig = await writeMemo(c, `earnest:v1 ${c.id} terms sha256=${h}`);
+        store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else if (sub === "refund") {
         // At the end of the term, whatever was held goes back to the team.
