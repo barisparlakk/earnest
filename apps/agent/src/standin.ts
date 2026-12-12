@@ -161,48 +161,23 @@ export async function createStandin(store: StoreBackend, mintArg?: string): Prom
   let coingeckoId: string | undefined;
   let symbol = (pool.attributes.name ?? "TOKEN").split("/")[0].trim();
   let name = symbol;
-  const cex: CexVenueKpi[] = [];
+  let cex: CexVenueKpi[] = [];
   try {
     const coin = await cg.get<{ id: string; symbol: string; name: string }>(`/coins/solana/contract/${mint}`);
     coingeckoId = coin.id;
     symbol = coin.symbol.toUpperCase();
     name = coin.name;
-    const { tickers } = await cg.get<{ tickers: Ticker[] }>(`/coins/${coingeckoId}/tickers`, { depth: true, order: "volume_desc" });
-    const seen = new Set<string>();
-    for (const t of tickers) {
-      const id = t.market?.identifier;
-      const up = num(t.cost_to_move_up_usd);
-      const down = num(t.cost_to_move_down_usd);
-      const spread = num(t.bid_ask_spread_percentage);
-      if (!id || seen.has(id) || t.is_stale || t.is_anomaly || up === null || down === null || spread === null) continue;
-      if (!/USD/i.test(t.target)) continue;
-      seen.add(id);
-      cex.push({
-        exchangeId: id, exchangeName: t.market.name, target: t.target,
-        maxSpreadPct: Math.max(0.5, Math.ceil(spread * 15) / 10),
-        minDepthUsd: roundDown(Math.min(up, down) * 0.7),
-      });
-      if (cex.length === 2) break;
-    }
+    cex = await bookTerms(cg, coingeckoId, 0.7, 1.5);
   } catch (e) {
     log(`No CoinGecko coin page for this token, so it gets pool terms only (${(e as Error).message.slice(0, 80)})`);
   }
 
   // 4. A devnet wallet that receives the stand-in maker's pay. Never the real provider's address.
-  const payFile = join(KEYS_DIR, "standin-maker.json");
-  let payKp: Keypair;
-  if (existsSync(payFile)) payKp = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(payFile, "utf8")) as number[]));
-  else {
-    payKp = Keypair.generate();
-    writeFileSync(payFile, JSON.stringify([...payKp.secretKey]), { mode: 0o600 });
-  }
+  const payKp = standinPayee();
 
-  const taken = new Set((await store.listContracts()).map((c) => c.id));
-  let n = 2;
-  while (taken.has(`EAR-${String(n).padStart(4, "0")}`)) n++;
   const today = dayOf(new Date().toISOString());
   const draft: Contract = {
-    id: `EAR-${String(n).padStart(4, "0")}`,
+    id: await nextId(store),
     label: `Stand-in: ${symbol} on ${dexName}`,
     sample: false,
     standin: true,
@@ -232,4 +207,85 @@ export async function createStandin(store: StoreBackend, mintArg?: string): Prom
   await store.saveContract(draft);
   await store.rewrite(draft.id, "events", ev); // the recorder carries on from this full history
   return draft;
+}
+
+/**
+ * Terms for two USD-quoted exchanges with at least $1,000 either side, set from the book as it is now: depth at
+ * least `depthShare` of today's thinner side, spread at most `spreadSlack` times today's. Exchanges CoinGecko rates
+ * green come first, then the deepest books, so reported volume alone never picks a venue.
+ */
+async function bookTerms(cg: CoinGecko, coingeckoId: string, depthShare: number, spreadSlack: number): Promise<CexVenueKpi[]> {
+  const { tickers } = await cg.get<{ tickers: Ticker[] }>(`/coins/${coingeckoId}/tickers`, { depth: true, order: "volume_desc" });
+  const best = new Map<string, { t: Ticker; depth: number; spread: number }>();
+  for (const t of tickers) {
+    const id = t.market?.identifier;
+    const up = num(t.cost_to_move_up_usd);
+    const down = num(t.cost_to_move_down_usd);
+    const spread = num(t.bid_ask_spread_percentage);
+    if (!id || best.has(id) || t.is_stale || t.is_anomaly || up === null || down === null || spread === null) continue;
+    // A book under $1,000 either side is a listing, not a market: no term worth writing comes from it.
+    if (!/USD/i.test(t.target) || Math.min(up, down) < 1000) continue;
+    best.set(id, { t, depth: Math.min(up, down), spread });
+  }
+  return [...best.values()]
+    .sort((a, b) => Number(b.t.trust_score === "green") - Number(a.t.trust_score === "green") || b.depth - a.depth)
+    .slice(0, 2)
+    .map(({ t, depth, spread }) => ({
+      exchangeId: t.market.identifier, exchangeName: t.market.name, target: t.target,
+      maxSpreadPct: Math.max(0.3, Math.ceil(spread * spreadSlack * 10) / 10),
+      minDepthUsd: roundDown(depth * depthShare),
+    }));
+}
+
+/** A devnet wallet that receives a stand-in maker's pay. Never a real provider's address. */
+function standinPayee(): Keypair {
+  const payFile = join(KEYS_DIR, "standin-maker.json");
+  if (existsSync(payFile)) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(payFile, "utf8")) as number[]));
+  const kp = Keypair.generate();
+  writeFileSync(payFile, JSON.stringify([...kp.secretKey]), { mode: 0o600 });
+  return kp;
+}
+
+async function nextId(store: StoreBackend): Promise<string> {
+  const taken = new Set((await store.listContracts()).map((c) => c.id));
+  let n = 2;
+  while (taken.has(`EAR-${String(n).padStart(4, "0")}`)) n++;
+  return `EAR-${String(n).padStart(4, "0")}`;
+}
+
+/**
+ * A stand-in judged on exchange order books alone, for a Solana token listed on exchanges but with no pool where
+ * liquidity can be traced to wallets. A real maker would be judged on the same books; here the books stand in for
+ * one. Terms are set close to what the books show now, so a thin or wide hour is a breach.
+ */
+export async function createBookStandin(store: StoreBackend, coingeckoId: string): Promise<Contract> {
+  if (!coingeckoId) throw new Error("Usage: pnpm earnest standin --books <coingecko coin id>");
+  const cg = new CoinGecko();
+  const { kp: vaultKp } = initVault();
+  const coin = await cg.get<{ id: string; symbol: string; name: string; platforms?: Record<string, string> }>(`/coins/${coingeckoId}`, {
+    localization: false, tickers: false, market_data: false, community_data: false, developer_data: false,
+  });
+  const mint = coin.platforms?.solana;
+  if (!mint) throw new Error(`${coin.name} has no Solana token on CoinGecko.`);
+  const cex = await bookTerms(cg, coin.id, 0.85, 1.3);
+  if (cex.length < 2) throw new Error(`${coin.name} needs two USD-quoted exchanges with a depth reading on CoinGecko; it has ${cex.length}.`);
+  const symbol = coin.symbol.toUpperCase();
+  const today = dayOf(new Date().toISOString());
+  const c: Contract = {
+    id: await nextId(store),
+    label: `Stand-in: ${symbol} on ${cex.map((v) => v.exchangeName).join(" and ")}`,
+    sample: false,
+    standin: true,
+    createdAt: new Date().toISOString(),
+    token: { symbol, name: coin.name, mint, coingeckoId: coin.id },
+    team: { name: `${coin.name} (stand-in, not a client)`, founderName: "Founder" },
+    maker: { name: "Exchange books (stand-in)", deskContact: "Played by you on the demo call", wallets: [], payoutWallet: standinPayee().publicKey.toBase58() },
+    term: { start: today, end: addDays(today, 30), monthlyFeeUsd: 15000 },
+    venues: { cex, pools: [] },
+    weights: { spread: 0.4, depth: 0.6, pool: 0 },
+    rules: { graceHoursPerMonth: 6, founderApprovalHoldPct: 10, marketCrashPct: 5, staleMinutes: 30, edgeMinutes: 5 },
+    escrow: { network: "devnet", usdcMint: DEVNET_USDC, vault: vaultKp.publicKey.toBase58(), scale: 0.001 },
+  };
+  await store.saveContract(c);
+  return c;
 }
