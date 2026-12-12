@@ -21,6 +21,7 @@ const TOC = [
   ["verify", "Verifying a day"],
   ["run", "Running Earnest"],
   ["api", "API"],
+  ["agent", "Ask Earnest from your agent"],
   ["limits", "Limits and roadmap"],
   ["faq", "FAQ"],
 ] as const;
@@ -189,6 +190,35 @@ pnpm agent                      # record, judge and settle, until you stop it`}<
                   </tbody>
                 </table>
               </TableScroll>
+            </section>
+
+            <section id="agent">
+              <h2 className="h2">Ask Earnest from your agent</h2>
+              <p>Earnest runs a read-only <a className="link" href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer">MCP</a> server, so an AI agent can ask what a contract earned on a day and get the numbers, the findings, the evidence hash and the Solana transaction behind them. Each answer says it comes from CoinGecko API readings judged by Earnest&rsquo;s rules, and links to the statement it was read from. No tool writes, sends a transaction or starts the agent.</p>
+              <p>In Claude Code, one line adds it:</p>
+              <pre><code>claude mcp add --transport http earnest https://earnest-rust.vercel.app/api/mcp</code></pre>
+              <p>Any other client that speaks Streamable HTTP takes the same address in its config:</p>
+              <pre><code>{`{
+  "mcpServers": {
+    "earnest": {
+      "type": "http",
+      "url": "https://earnest-rust.vercel.app/api/mcp"
+    }
+  }
+}`}</code></pre>
+              <TableScroll label="MCP tools">
+                <table className="plain">
+                  <thead><tr><th style={{ width: "30%" }}>Tool</th><th>Returns</th></tr></thead>
+                  <tbody>
+                    <tr><td className="code">list_contracts</td><td>Each contract&rsquo;s id, token, maker, kind (sample, stand-in or live), term dates, whether it was retired, its devnet vault and links to its pages</td></tr>
+                    <tr><td className="code">get_day</td><td>One day: status, score, pay and held, hours recorded, each term&rsquo;s met share, findings, the founder&rsquo;s decision, maker explanations, and for a paid day the evidence sha256, memo and transaction</td></tr>
+                    <tr><td className="code">get_ledger</td><td>One row per day: status, score, pay, held, hours recorded and the payment signature</td></tr>
+                    <tr><td className="code">verify_day</td><td>Hashes a paid day&rsquo;s saved evidence and compares it with the memo read from the Solana transaction. A day not paid on chain says why it can&rsquo;t be checked</td></tr>
+                    <tr><td className="code">agent_status</td><td>Time and age of the last reading, readings today, and any GitHub Actions run in progress or queued</td></tr>
+                  </tbody>
+                </table>
+              </TableScroll>
+              <p>Ask it in plain words, for example: <i>What did EAR-0005 earn on 12 December, and why?</i> The agent calls <span className="code">get_day</span>, reads the answer and can call <span className="code">verify_day</span> to check the hash against the chain. Every answer about EAR-0001 says it is generated sample data. The server keeps no session and holds no key.</p>
             </section>
 
             <section id="limits">
