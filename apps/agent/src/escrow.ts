@@ -1,0 +1,72 @@
+import { mkdirSync, writeFileSync, existsSync } from "node:fs";
+import {
+  clusterApiUrl, Connection, Keypair, PublicKey, sendAndConfirmTransaction, Transaction, TransactionInstruction, LAMPORTS_PER_SOL,
+} from "@solana/web3.js";
+import {
+  createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
+import type { Contract } from "@earnest/core";
+import { KEYS_DIR, VAULT_FILE, loadKeypair } from "./paths";
+
+export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+
+export function connection(network: Contract["escrow"]["network"] = "devnet") {
+  if (network !== "devnet") throw new Error("Earnest only writes to devnet during the hackathon.");
+  return new Connection(process.env.SOLANA_RPC_URL ?? clusterApiUrl("devnet"), "confirmed");
+}
+
+export function vault(): Keypair {
+  const k = loadKeypair(VAULT_FILE);
+  if (!k) throw new Error("No vault key yet. Run: pnpm earnest escrow init");
+  return k;
+}
+
+export function initVault(): { kp: Keypair; created: boolean } {
+  const existing = loadKeypair(VAULT_FILE);
+  if (existing) return { kp: existing, created: false };
+  mkdirSync(KEYS_DIR, { recursive: true });
+  const kp = Keypair.generate();
+  writeFileSync(VAULT_FILE, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
+  return { kp, created: true };
+}
+
+export async function balances(c: Contract) {
+  const conn = connection(c.escrow.network);
+  const kp = vault();
+  const mint = new PublicKey(c.escrow.usdcMint);
+  const ata = getAssociatedTokenAddressSync(mint, kp.publicKey);
+  const sol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
+  let usdc = 0;
+  try { usdc = Number((await getAccount(conn, ata)).amount) / 1e6; } catch { /* no token account yet */ }
+  return { address: kp.publicKey.toBase58(), sol, usdc, ata: ata.toBase58() };
+}
+
+function memoIx(signer: PublicKey, text: string) {
+  return new TransactionInstruction({ programId: MEMO_PROGRAM, keys: [{ pubkey: signer, isSigner: true, isWritable: false }], data: Buffer.from(text, "utf8") });
+}
+
+/** A memo on its own, for example the terms hash when a contract opens. */
+export async function writeMemo(c: Contract, text: string): Promise<string> {
+  const conn = connection(c.escrow.network);
+  const kp = vault();
+  return sendAndConfirmTransaction(conn, new Transaction().add(memoIx(kp.publicKey, text)), [kp]);
+}
+
+/** The day's pay and its memo, in one transaction: the payment and its evidence can't be separated. */
+export async function pay(c: Contract, units: bigint, memo: string): Promise<string> {
+  const conn = connection(c.escrow.network);
+  const kp = vault();
+  const mint = new PublicKey(c.escrow.usdcMint);
+  const to = new PublicKey(c.maker.payoutWallet);
+  const fromAta = getAssociatedTokenAddressSync(mint, kp.publicKey);
+  const toAta = getAssociatedTokenAddressSync(mint, to, true);
+  const tx = new Transaction();
+  if (units > 0n) {
+    tx.add(createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, toAta, to, mint));
+    tx.add(createTransferCheckedInstruction(fromAta, mint, toAta, kp.publicKey, units, 6));
+  }
+  tx.add(memoIx(kp.publicKey, memo));
+  return sendAndConfirmTransaction(conn, tx, [kp]);
+}
+
+export const vaultExists = () => existsSync(VAULT_FILE);

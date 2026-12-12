@@ -1,0 +1,157 @@
+import { readFileSync } from "node:fs";
+import { buildLedger, canonicalJson, contractTerms, dayOf, inTerm, sha256Hex, topProviders, type Contract, type LiquidityEvent } from "@earnest/core";
+import { Store } from "@earnest/core/store";
+import { CoinGecko, num, sleep } from "./coingecko";
+import { describe, syncEvents, syncTrades, takeSample } from "./recorder";
+import { balances, initVault, writeMemo } from "./escrow";
+import { settleDue } from "./settle";
+import { setupVoice } from "./voice";
+import { DATA_DIR, log } from "./paths";
+
+const store = new Store(DATA_DIR);
+const [cmd, sub, ...rest] = process.argv.slice(2);
+
+const live = () => store.listContracts().filter((c) => !c.sample);
+function pick(id?: string): Contract {
+  const all = live();
+  const c = id ? store.getContract(id) : all[all.length - 1];
+  if (!c) throw new Error(id ? `No contract ${id} in ${DATA_DIR}/contracts` : "No contracts yet. Add one with the web app or: pnpm earnest contract add <file.json>");
+  return c;
+}
+
+async function run() {
+  const cg = new CoinGecko();
+  log(`Earnest agent. Data in ${DATA_DIR}. Readings every 2 to 9 minutes, at random.`);
+  let lastTrades = 0;
+  let lastSettle = 0;
+  for (;;) {
+    const contracts = live().filter((c) => inTerm(c, dayOf(new Date().toISOString())));
+    if (!contracts.length) log("No contract in term yet. Waiting.");
+    for (const c of contracts) {
+      try {
+        const events = await syncEvents(cg, store, c);
+        if (Date.now() - lastTrades > 30 * 60_000) await syncTrades(cg, store, c);
+        const s = await takeSample(cg, c, events);
+        store.append(c.id, "samples", s);
+        log(`${c.id} ${describe(c, s)}`);
+      } catch (e) { log(`${c.id}: reading failed: ${(e as Error).message}`); }
+    }
+    if (Date.now() - lastTrades > 30 * 60_000) lastTrades = Date.now();
+    if (Date.now() - lastSettle > 10 * 60_000) {
+      lastSettle = Date.now();
+      for (const c of contracts) await settleDue(store, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
+    }
+    const wait = 120 + Math.random() * 420;
+    log(`next reading in ${Math.round(wait / 60 * 10) / 10} min`);
+    await sleep(wait * 1000);
+  }
+}
+
+async function main() {
+  switch (cmd) {
+    case "run": return run();
+
+    case "check": {
+      const c = pick(sub);
+      const cg = new CoinGecko();
+      const events = await syncEvents(cg, store, c, 8);
+      const s = await takeSample(cg, c, events);
+      console.log(describe(c, s));
+      console.log(JSON.stringify(s, null, 2));
+      return;
+    }
+
+    case "discover": {
+      if (!sub) throw new Error("Usage: pnpm earnest discover <token mint>");
+      const cg = new CoinGecko();
+      const { data } = await cg.tokenPools("solana", sub);
+      console.log(`${data.length} pools for ${sub}:`);
+      for (const p of data) {
+        const dex = p.relationships?.dex?.data?.id ?? "?";
+        console.log(`\n${p.attributes.name ?? p.attributes.address}  ${dex}  reserve $${Math.round(num(p.attributes.reserve_in_usd) ?? 0).toLocaleString("en-US")}\n  ${p.attributes.address}`);
+        if (!/pump|meteora/i.test(dex)) continue;
+        const events: LiquidityEvent[] = [];
+        let cursor: string | undefined;
+        try {
+          for (let i = 0; i < 8; i++) {
+            const r = await cg.liquidityEvents("solana", p.attributes.address, cursor);
+            for (const d of r.data ?? []) events.push({
+              id: d.id, pool: p.attributes.address, t: d.attributes.block_timestamp, kind: d.attributes.kind, wallet: d.attributes.tx_from_address, txHash: d.attributes.tx_hash,
+              baseAmount: 0, quoteAmount: 0, basePriceUsd: 0, quotePriceUsd: 0, volumeUsd: num(d.attributes.volume_in_usd) ?? 0,
+            });
+            cursor = r.meta?.next_cursor ?? undefined;
+            if (!cursor) break;
+          }
+        } catch (e) { console.log(`  liquidity events not available: ${(e as Error).message.slice(0, 120)}`); continue; }
+        console.log(`  ${events.length} recent liquidity events. Largest net providers:`);
+        for (const t of topProviders(events, p.attributes.address, 6)) {
+          console.log(`  ${t.wallet}  net $${Math.round(t.addedUsd - t.removedUsd).toLocaleString("en-US")}  ${t.events} events, last ${t.last.slice(0, 16)}`);
+        }
+      }
+      return;
+    }
+
+    case "contract": {
+      if (sub === "add") {
+        const c = JSON.parse(readFileSync(rest[0], "utf8")) as Contract;
+        store.saveContract({ ...c, sample: false });
+        log(`Saved ${c.id}. The agent picks it up on its next round.`);
+      } else {
+        for (const c of store.listContracts()) console.log(`${c.id}  ${c.token.symbol} with ${c.maker.name}  ${c.term.start} to ${c.term.end}`);
+      }
+      return;
+    }
+
+    case "escrow": {
+      if (sub === "init") {
+        const { kp, created } = initVault();
+        console.log(`${created ? "Created" : "Found"} the vault key in keys/vault.json (never commit it).`);
+        console.log(`Vault address: ${kp.publicKey.toBase58()}`);
+        console.log("Fund it on devnet:\n  1. Devnet SOL for fees: https://faucet.solana.com\n  2. Devnet USDC: https://faucet.circle.com (choose Solana Devnet)\nThen put this address in the contract's escrow vault field.");
+      } else if (sub === "status") {
+        const c = pick(rest[0]);
+        console.log(await balances(c));
+      } else if (sub === "open") {
+        const c = pick(rest[0]);
+        const h = await sha256Hex(canonicalJson(contractTerms(c)));
+        const sig = await writeMemo(c, `earnest:v1 ${c.id} terms sha256=${h}`);
+        console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
+      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | open [id]");
+      return;
+    }
+
+    case "settle": {
+      const c = pick(sub && !sub.startsWith("--") ? sub : undefined);
+      const r = await settleDue(store, c, { dryRun: process.argv.includes("--dry") });
+      if (!r.length) console.log("Nothing to settle. Days settle after they close at 00:00 UTC and any founder decision is in.");
+      for (const s of r) console.log(`${s.day}  ${s.status}  pay ${s.payUsd}  held ${s.heldUsd}  ${s.signature ?? s.error ?? ""}`);
+      return;
+    }
+
+    case "ledger": {
+      const c = pick(sub);
+      const data = store.load(c.id)!;
+      const l = await buildLedger({ ...data, now: new Date().toISOString() });
+      for (const d of l.days) console.log(`${d.judgment.day}  ${d.judgment.status.padEnd(16)} ${(d.judgment.score * 100).toFixed(1).padStart(5)}%  pay ${d.judgment.payUsd}  held ${d.judgment.heldUsd}  readings ${d.judgment.sampleCount}`);
+      return;
+    }
+
+    case "voice": return setupVoice();
+
+    default:
+      console.log(`Earnest agent
+  pnpm agent                          record and settle, forever
+  pnpm earnest check [id]             one reading, printed, not saved
+  pnpm earnest discover <mint>        pools for a token and their largest liquidity providers
+  pnpm earnest contract add <file>    add a contract saved from the web app
+  pnpm earnest contract list
+  pnpm earnest escrow init            make the devnet vault key
+  pnpm earnest escrow status [id]     vault SOL and USDC
+  pnpm earnest escrow open [id]       write the contract's terms hash on chain
+  pnpm earnest settle [id] [--dry]    pay closed days now
+  pnpm earnest ledger [id]            every day's score in the terminal
+  pnpm earnest voice setup            create the two ElevenLabs agents`);
+  }
+}
+
+main().catch((e) => { console.error((e as Error).message); process.exit(1); });
