@@ -83,8 +83,8 @@ async function call<T>(path: string, body?: unknown, method = "POST"): Promise<T
 
 type AgentInfo = {
   agent_id: string; name?: string;
-  conversation_config?: { agent?: { prompt?: { tool_ids?: string[] } } };
-  platform_settings?: { auth?: { enable_auth?: boolean } };
+  conversation_config?: { agent?: { prompt?: { tool_ids?: string[] } }; conversation?: { max_duration_seconds?: number } };
+  platform_settings?: { auth?: { enable_auth?: boolean }; call_limits?: { agent_concurrency_limit?: number; daily_limit?: number } };
 };
 
 /** Reads both agents back from ElevenLabs. Returns false if either is missing. */
@@ -95,7 +95,7 @@ export async function checkVoice(): Promise<boolean> {
     try {
       const a = await call<AgentInfo>(`/convai/agents/${encodeURIComponent(id)}`);
       const tools = a.conversation_config?.agent?.prompt?.tool_ids ?? [];
-      log(`${label} agent ${a.agent_id}: "${a.name}", ${tools.length} tool${tools.length === 1 ? "" : "s"}, signed calls only: ${a.platform_settings?.auth?.enable_auth ? "yes" : "no"}`);
+      log(`${label} agent ${a.agent_id}: "${a.name}", ${tools.length} tool${tools.length === 1 ? "" : "s"}, signed calls only: ${a.platform_settings?.auth?.enable_auth ? "yes" : "no"}, calls up to ${a.conversation_config?.conversation?.max_duration_seconds ?? "?"}s, ${a.platform_settings?.call_limits?.agent_concurrency_limit ?? "?"} at once, ${a.platform_settings?.call_limits?.daily_limit ?? "?"} a day`);
     } catch (e) { log(`${label} agent ${id}: ${(e as Error).message}`); ok = false; }
   }
   return ok;
@@ -119,6 +119,15 @@ function setEnv(name: string, value: string) {
 }
 
 /** Creates the two client tools and the two voice agents, and writes their ids into .env. */
+/**
+ * Anyone can start a call on the public sample, so each agent is capped: a call ends after four minutes,
+ * two run at once at most, and fifty a day. That bounds what the public site can spend.
+ */
+const LIMITS = {
+  conversation: { max_duration_seconds: 240 },
+  call_limits: { agent_concurrency_limit: 2, daily_limit: 50, bursting_enabled: false },
+} as const;
+
 export async function setupVoice(force = false) {
   if (!force && process.env.ELEVENLABS_MAKER_AGENT_ID && process.env.ELEVENLABS_FOUNDER_AGENT_ID && await checkVoice()) {
     log("Both agents already exist. Run with --force to make new ones.");
@@ -141,9 +150,10 @@ export async function setupVoice(force = false) {
       name,
       conversation_config: {
         agent: { first_message: first, language: "en", prompt: { prompt, tool_ids: [ids[tool]] } },
+        conversation: LIMITS.conversation,
         ...(voiceId ? { tts: { voice_id: voiceId } } : {}),
       },
-      platform_settings: { auth: { enable_auth: true } },
+      platform_settings: { auth: { enable_auth: true }, call_limits: LIMITS.call_limits },
     });
     return r.agent_id;
   };
@@ -170,9 +180,10 @@ export async function updateVoice() {
     const a = await call<AgentInfo>(`/convai/agents/${encodeURIComponent(id)}`);
     const toolIds = a.conversation_config?.agent?.prompt?.tool_ids ?? [];
     await call(`/convai/agents/${encodeURIComponent(id)}`, {
-      conversation_config: { agent: { first_message: first, prompt: { prompt, tool_ids: toolIds } } },
+      conversation_config: { agent: { first_message: first, prompt: { prompt, tool_ids: toolIds } }, conversation: LIMITS.conversation },
+      platform_settings: { call_limits: LIMITS.call_limits },
     }, "PATCH");
-    log(`${label} agent ${id}: prompt updated, ${toolIds.length} tool${toolIds.length === 1 ? "" : "s"} kept`);
+    log(`${label} agent ${id}: prompt and limits updated, ${toolIds.length} tool${toolIds.length === 1 ? "" : "s"} kept`);
   }
   if (!(await checkVoice())) throw new Error("The agents were updated but couldn't be read back.");
 }
