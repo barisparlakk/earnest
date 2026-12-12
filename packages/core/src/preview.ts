@@ -20,7 +20,7 @@ export function sampleContract(overrides: Partial<Contract> = {}): Contract {
     sample: true,
     createdAt: "2026-12-07T18:00:00Z",
     token: { symbol: "TAIL", name: "Sample token", mint: "TAiLsampLe1111111111111111111111111111111111", decimals: 6 },
-    team: { name: "Sample token team", founderName: "the founder" },
+    team: { name: "Sample token team", founderName: "Founder" },
     maker: {
       name: "Sample market maker",
       deskContact: "desk@maker.example",

@@ -52,7 +52,7 @@ export function Seal({
       role="img"
       aria-label={label}
       className={className}
-      style={{ width: size, height: size, display: "block" }}
+      style={{ width: "100%", maxWidth: size, aspectRatio: "1 / 1", height: "auto", display: "block" }}
     />
   );
 }

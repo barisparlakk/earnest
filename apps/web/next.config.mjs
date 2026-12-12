@@ -2,6 +2,7 @@
 const nextConfig = {
   transpilePackages: ["@earnest/core"],
   reactStrictMode: true,
+  devIndicators: false,
   agentRules: false,
   experimental: { agentUpgrade: false },
 };
