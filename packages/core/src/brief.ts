@@ -3,8 +3,8 @@
  * on whom. Built from the judgment alone, so it says nothing the statement doesn't. The web app can ask a language
  * model to word it better, and keeps the model's wording only when every amount and percentage in it is one the facts hold.
  */
-import { hh } from "./judge";
-import type { Component, Contract, DayJudgment } from "./types";
+import { hh, venueName } from "./judge";
+import type { Component, Contract, DayJudgment, HourCell } from "./types";
 
 export interface DayBrief {
   headline: string;
@@ -20,7 +20,33 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const LABEL: Record<Component, string> = { depth: "±2% depth", spread: "Spread", pool: "Pool liquidity" };
 const longDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 
-type BriefContract = Pick<Contract, "token" | "maker" | "team">;
+type BriefContract = Pick<Contract, "token" | "maker" | "team" | "venues">;
+
+const level = (component: Component, v: number) => (component === "spread" ? `${Math.round(v * 100) / 100}%` : money(v));
+
+/**
+ * Missed hours that no breach covers: a run shorter than the two hours that makes a breach. They lower the day's pay
+ * like any missed hour, so the brief names them too, one line per term and venue.
+ */
+function shortMisses(c: BriefContract, j: DayJudgment): string[] {
+  const covered = (x: HourCell) => j.breaches.some((b) => b.component === x.component && b.venue === x.venue && x.hour >= b.fromHour && x.hour <= b.toHour);
+  const groups = new Map<string, HourCell[]>();
+  for (const x of j.cells) {
+    if (x.status !== "missed" || covered(x)) continue;
+    const k = `${x.component}|${x.venue}`;
+    groups.set(k, [...(groups.get(k) ?? []), x]);
+  }
+  return [...groups.values()].map((xs) => {
+    xs.sort((a, b) => a.hour - b.hour);
+    const { component, venue, threshold } = xs[0];
+    const hours = xs.map((x) => hh(x.hour));
+    const at = hours.length === 1 ? hours[0] : `${hours.slice(0, -1).join(", ")} and ${hours[hours.length - 1]}`;
+    const vals = xs.map((x) => x.value).filter((v): v is number => v !== null);
+    const worst = vals.length ? (component === "spread" ? Math.max(...vals) : Math.min(...vals)) : null;
+    const against = worst === null ? "" : ` (${xs.length === 1 ? "" : "worst "}${level(component, worst)} against ${level(component, threshold)})`;
+    return `${LABEL[component]} on ${venueName(c, component, venue)} missed the term at ${at} UTC, ${plural(xs.length, "hour")}${against}.`;
+  });
+}
 
 export function dayBrief(c: BriefContract, j: DayJudgment): DayBrief {
   const when = longDay(j.day);
@@ -42,6 +68,10 @@ export function dayBrief(c: BriefContract, j: DayJudgment): DayBrief {
       : `${LABEL[b.component]} on ${b.venueName} missed the term from ${hh(b.fromHour)} to ${b.toHour === 23 ? "24:00" : hh(b.toHour + 1)} UTC, ${plural(b.hours, "hour")}.`);
   }
   if (breaches.length > 3) points.push(`${plural(breaches.length - 3, "more breach")} that day.`.replace("breachs", "breaches"));
+  const short = shortMisses(c, j);
+  points.push(...short.slice(0, 3));
+  if (short.length > 3) points.push(`${short.length - 3} more short ${short.length - 3 === 1 ? "miss" : "misses"} that day.`);
+  if (short.length) points.push("A miss shorter than two hours lowers the day's pay but needs no explanation or call.");
   for (const f of j.findings) {
     if (f.kind === "missing_ticker" || f.kind === "snapshot_gaming" || f.kind === "loan_sale") points.push(`${f.title}.`);
   }
@@ -58,7 +88,8 @@ export function dayBrief(c: BriefContract, j: DayJudgment): DayBrief {
       : j.founder.choice === "release_full" ? `${c.team.founderName} released the full day's fee.`
       : `${c.team.founderName} released ${j.founder.releasePct ?? 0}% of the day's fee.`);
   }
-  if (!points.length && j.status !== "open") points.push(`Every term was met in every hour Earnest read.`);
+  const anyMissed = j.cells.some((x) => x.status === "missed");
+  if (!points.length && !anyMissed && j.status !== "open") points.push(`Every term was met in every hour Earnest read.`);
 
   const explained = new Set(j.explanations.map((e) => e.breachId));
   const unexplained = j.breaches.filter((b) => !explained.has(b.id));

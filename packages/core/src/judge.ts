@@ -41,7 +41,7 @@ export const COMPONENT_LABEL: Record<Component, string> = {
   pool: "Maker liquidity in pool",
 };
 
-export function venueName(c: Contract, component: Component, venue: string): string {
+export function venueName(c: Pick<Contract, "venues">, component: Component, venue: string): string {
   if (component === "pool") {
     const p = c.venues.pools.find((x) => x.address === venue);
     return p?.name ?? `${p?.dex ?? "Pool"} ${venue.slice(0, 4)}…${venue.slice(-4)}`;
