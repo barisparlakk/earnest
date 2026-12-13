@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canonicalJson, memoFor, sha256Hex } from "@earnest/core";
-import { checkMemo, extractCanonical, findMemo, formatReport, matchRaw, verifyRemote, type Fetch } from "../src/verify-remote";
+import { checkChain, checkMemo, extractCanonical, findMemo, formatReport, matchRaw, verifyRemote, type Fetch } from "../src/verify-remote";
 
 const calls = (n: number) => [{ path: "/simple/price", params: { ids: "x" }, body: { x: { usd: n } } }];
 const digest = (n: number) => sha256Hex(canonicalJson(calls(n)));
@@ -70,33 +70,130 @@ describe("matchRaw", () => {
   });
 });
 
+const VAULT = "3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j";
+const MAKER = "BaQztgBpvLZfMAMmD2nqmSNLqDpcE7PK31YMNFGS1jgD";
+const STRANGER = "StrangerWa11et1111111111111111111111111111111";
+const MINT = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+const tb = (accountIndex: number, owner: string, amount: string) => ({ accountIndex, mint: MINT, owner, uiTokenAmount: { amount } });
+
+/** A day's payment as getTransaction gives it: the vault pays the fee and 468490 units go to the maker's wallet. */
+function paymentTx(over: { payer?: string; from?: string; sent?: string; to?: string; memo?: string; err?: unknown; vaultSigns?: boolean } = {}) {
+  return {
+    transaction: { message: {
+      accountKeys: [{ pubkey: over.payer ?? VAULT, signer: true }, { pubkey: "VaultAta", signer: false }, { pubkey: "MakerAta", signer: false }],
+      instructions: over.memo ? [{ parsed: over.memo }] : [],
+    } },
+    meta: {
+      err: over.err ?? null, logMessages: [],
+      preTokenBalances: [tb(1, over.from ?? VAULT, "1000000")],
+      postTokenBalances: [tb(1, over.from ?? VAULT, String(1_000_000 - Number(over.sent ?? "468490"))), tb(2, over.to ?? MAKER, over.sent ?? "468490")],
+    },
+  };
+}
+
+describe("checkChain", () => {
+  const facts = { vault: VAULT, payout: MAKER, mint: MINT, listedUnits: 468_490n, dailyUnits: 493_150n, centUnits: 10n, daily: true, bps: 9500 };
+  const failed = (cs: { ok: boolean; name: string }[]) => cs.filter((c) => !c.ok).map((c) => c.name);
+  it("passes the vault's own payment", () => {
+    expect(failed(checkChain(paymentTx(), facts))).toEqual([]);
+  });
+  it("fails when someone else signed and paid the fee", () => {
+    // A stranger sending its own USDC to the maker with the vault's memo text: the vault neither signed nor paid.
+    expect(failed(checkChain(paymentTx({ payer: STRANGER, from: STRANGER }), facts))).toEqual(expect.arrayContaining(["signer", "USDC left the vault"]));
+  });
+  it("fails when the USDC went to another wallet", () => {
+    expect(failed(checkChain(paymentTx({ to: STRANGER }), facts))).toContain("USDC reached the maker's payout wallet");
+  });
+  it("fails when the amount differs from the one the site lists by more than a unit, and accepts one unit", () => {
+    expect(failed(checkChain(paymentTx({ sent: "468492" }), facts))).toContain("amount equals what the site lists");
+    expect(failed(checkChain(paymentTx({ sent: "468491" }), facts))).toEqual([]);
+  });
+  it("fails when the amount isn't what the memo's share of the day's fee implies", () => {
+    expect(failed(checkChain(paymentTx({ sent: "200000" }), { ...facts, listedUnits: 200_000n }))).toContain("amount follows from the memo's share");
+  });
+  it("fails a transaction that failed on chain", () => {
+    expect(failed(checkChain(paymentTx({ err: { InstructionError: [0, "Custom"] } }), facts))).toContain("transaction succeeded");
+  });
+  it("fails when the site has no vault address for the contract", () => {
+    expect(failed(checkChain(paymentTx(), { ...facts, vault: null }))).toContain("vault address");
+  });
+  it("expects no USDC for a day that pays nothing, and fails if some moved", () => {
+    const none = { ...paymentTx(), meta: { err: null, preTokenBalances: [], postTokenBalances: [] } };
+    expect(failed(checkChain(none, { ...facts, bps: 0, listedUnits: null }))).toEqual([]);
+    expect(failed(checkChain(paymentTx(), { ...facts, bps: 0 }))).toContain("no USDC moved");
+  });
+  it("accepts a Squads payment: the agent member pays the fee and the vault PDA's USDC leaves", () => {
+    expect(failed(checkChain(paymentTx({ payer: "AgentMember" }), facts))).toEqual([]);
+  });
+  it("says it can't compare the receiver when the contract page gave no payout wallet", () => {
+    const c = checkChain(paymentTx(), { ...facts, payout: null });
+    expect(c.find((x) => x.name === "USDC reached the maker's payout wallet")!.detail).toContain("couldn't read the payout wallet");
+  });
+});
+
 describe("verifyRemote with a fake network", () => {
-  async function setup(opts: { memoSha?: string; rawCalls?: number; evidenceRoute?: boolean } = {}) {
+  async function setup(opts: { memoSha?: string; rawCalls?: number; evidenceRoute?: boolean; tx?: Parameters<typeof paymentTx>[0]; vault?: string; day?: string } = {}) {
     const samples = [{ source: "live", t: "2026-12-12T21:00:00.000Z" }, { source: "live", t: "2026-12-12T22:40:00.000Z", rawDigest: await digest(1) }];
     const canonical = canonicalJson({ contract: { id: "EAR-9" }, day: "2026-12-12", samples, version: "earnest-evidence/1" });
     const sha = await sha256Hex(canonical);
-    const memo = memoFor("EAR-9", "2026-12-12", 1, opts.memoSha ?? sha);
+    const memo = memoFor("EAR-9", "2026-12-12", 0.95, opts.memoSha ?? sha);
     const urls: string[] = [];
-    const fake: Fetch = async (url) => {
+    const tools: string[] = [];
+    const fake: Fetch = async (url, init) => {
       urls.push(url);
       const json = (v: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(v) });
+      const mcp = (v: unknown) => json({ result: { content: [{ type: "text", text: JSON.stringify(v) }] } });
       if (url.includes("/evidence/")) return opts.evidenceRoute === false ? { ok: false, status: 404, text: async () => "" } : { ok: true, status: 200, text: async () => canonical };
+      if (url.endsWith("/payouts")) return { ok: true, status: 200, text: async () => `<dt>Pays to</dt><dd class="code">${MAKER}</dd>` };
       if (url.includes("/app/contracts/")) return { ok: true, status: 200, text: async () => pageWith(canonical) };
-      if (url.endsWith("/api/mcp")) return json({ result: { content: [{ type: "text", text: JSON.stringify({ evidence: { sha256: sha, frozen: true, signature: "sig1", explorer: "https://explorer.solana.com/tx/sig1?cluster=devnet" } }) }] } });
+      if (url.endsWith("/api/mcp")) {
+        const tool = (JSON.parse(init!.body!) as { params: { name: string } }).params.name;
+        tools.push(tool);
+        if (tool === "list_contracts") return mcp({ contracts: [{ id: "EAR-9", vault: { address: opts.vault ?? VAULT } }] });
+        return mcp({
+          dailyFeeUsd: 493.15,
+          evidence: { sha256: sha, frozen: true, signature: "sig1", explorer: "https://explorer.solana.com/tx/sig1?cluster=devnet", payments: [{ kind: "daily", signature: "sig1", payUsd: 468.49, usdcSent: 0.46849 }] },
+        });
+      }
       if (url.includes("/raw/")) return json({ records: [{ t: samples[1].t, calls: calls(opts.rawCalls ?? 1) }] });
-      return json({ result: { transaction: { message: { instructions: [{ parsed: memo }] } }, meta: { logMessages: [] } } });
+      return json({ result: paymentTx({ memo, ...opts.tx }) });
     };
-    return { fake, urls, sha };
+    return { fake, urls, tools, sha };
   }
 
-  it("verifies a day whose memo and raw answers match", async () => {
-    const { fake, urls, sha } = await setup();
+  it("verifies a day whose memo, payment transaction and raw answers match", async () => {
+    const { fake, urls, tools, sha } = await setup();
     const r = await verifyRemote("EAR-9", "2026-12-12", { fetch: fake, site: "https://example.test/" });
+    expect(r.problems).toEqual([]);
     expect(r.ok).toBe(true);
     expect(r.evidenceSha256).toBe(sha);
     expect(r.raw).toMatchObject({ matched: 1, present: 1, withoutRaw: 1 });
+    expect(r.chain.length).toBeGreaterThanOrEqual(5);
+    expect(tools).toContain("list_contracts");
     expect(urls).toContain("https://api.devnet.solana.com");
-    expect(formatReport(r)).toContain("hash matches  yes");
+    // The transaction is read once: the memo and the chain checks come from the same answer.
+    expect(urls.filter((u) => u === "https://api.devnet.solana.com")).toHaveLength(1);
+    const text = formatReport(r);
+    expect(text).toContain("hash matches  yes");
+    expect(text).toContain("chain check   yes signer");
+    expect(text).toContain("expected for readings before 22:39 UTC on 12 December");
+  });
+  it("fails, and says so, when the payment wasn't signed by the vault the site names", async () => {
+    const { fake } = await setup({ tx: { payer: STRANGER, from: STRANGER } });
+    const r = await verifyRemote("EAR-9", "2026-12-12", { fetch: fake });
+    expect(r.hashMatches).toBe(true);
+    expect(r.ok).toBe(false);
+    expect(formatReport(r)).toContain("chain check   NO  signer");
+  });
+  it("fails when the USDC went somewhere other than the contract's payout wallet", async () => {
+    const { fake } = await setup({ tx: { to: STRANGER } });
+    expect((await verifyRemote("EAR-9", "2026-12-12", { fetch: fake })).ok).toBe(false);
+  });
+  it("only calls the missing raw answers expected for 12 December", async () => {
+    const { fake } = await setup();
+    const r = await verifyRemote("EAR-9", "2026-12-12", { fetch: fake });
+    expect(formatReport({ ...r, day: "2026-12-13" })).toContain("readings without raw answers: 1");
+    expect(formatReport({ ...r, day: "2026-12-13" })).not.toContain("expected for readings");
   });
   it("falls back to the statement page when the site has no evidence route", async () => {
     const { fake, urls, sha } = await setup({ evidenceRoute: false });
