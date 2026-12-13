@@ -35,6 +35,26 @@ describe("dayBrief", () => {
     // Everything the brief says is in the facts it is checked against.
     expect(unsupportedFigures([b.headline, ...b.points, b.next].join(" "), briefFacts(c, j))).toEqual([]);
   });
+  const thinAt = (hours: number[]) => (s: Sample, h: number) => (hours.includes(h) ? { ...s, cex: s.cex.map((r) => (r.exchangeId === "gate" ? { ...r, depthUpUsd: 1000, depthDownUsd: 1000 } : r)) } : s);
+  it("names a missed hour too short to be a breach, and doesn't call the day clean", () => {
+    const j = judgeDay({ contract: c, day: DAY, samples: day(thinAt([23])), now: NOW });
+    expect(j.breaches).toEqual([]);
+    const b = dayBrief(c, j);
+    expect(b.points).not.toContain("Every term was met in every hour Earnest read.");
+    expect(b.points.some((p) => /^±2% depth on Gate missed the term at 23:00 UTC, 1 hour \(\$1,000\.00 against \$[\d,.]+\)\.$/.test(p))).toBe(true);
+    expect(b.points).toContain("A miss shorter than two hours lowers the day's pay but needs no explanation or call.");
+    expect(b.next).toBeUndefined();
+    const facts = briefFacts(c, j);
+    expect(facts).toMatch(/Gate missed the term at 23:00 UTC/);
+    expect(unsupportedFigures([b.headline, ...b.points].join(" "), facts)).toEqual([]);
+  });
+  it("groups separate short misses on one venue and leaves hours inside a breach to the breach", () => {
+    const j = judgeDay({ contract: c, day: DAY, samples: day(thinAt([3, 7, 10, 11])), now: NOW });
+    const b = dayBrief(c, j);
+    expect(b.points.some((p) => /depth on Gate missed the term from 10:00 to 12:00 UTC, 2 hours\./.test(p))).toBe(true);
+    expect(b.points.some((p) => /depth on Gate missed the term at 03:00 and 07:00 UTC, 2 hours \(worst \$1,000\.00 against/.test(p))).toBe(true);
+    expect(b.points.filter((p) => p.includes("10:00")).length).toBe(1);
+  });
 });
 
 describe("unsupportedFigures", () => {
