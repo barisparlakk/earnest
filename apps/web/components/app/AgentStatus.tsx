@@ -2,6 +2,7 @@ import Link from "next/link";
 import { fmtTime, type View } from "@/lib/data";
 import { plural } from "@/lib/ledger";
 import { AGENT_RUNS_URL, agentRuns, type AgentRun } from "@/lib/runs";
+import { PARTY_LABEL, noticesOf } from "@/lib/notices";
 
 const STOPPED_AFTER_MIN = 15;
 
@@ -43,7 +44,8 @@ export async function AgentStatus({ v, now = Date.now() }: { v: View; now?: numb
   const last = v.lastReadingAt ? new Date(v.lastReadingAt).getTime() : null;
   const age = last === null ? null : now - last;
   const stopped = age === null || age > STOPPED_AFTER_MIN * 60_000;
-  const runs = await agentRuns();
+  const [runs, notices] = await Promise.all([agentRuns(), noticesOf(v)]);
+  const lastNotice = notices[0];
   return (
     <section className="agent-status" aria-labelledby="agent-status-h" style={{ marginTop: 18 }}>
       <h2 id="agent-status-h" className="small" style={{ fontWeight: 540, color: "var(--ink)", margin: "0 0 8px" }}>The agent</h2>
@@ -62,6 +64,13 @@ export async function AgentStatus({ v, now = Date.now() }: { v: View; now?: numb
         <dd>
           {runs === null ? "GitHub didn't answer, so the runs can't be shown right now." : <>{currentRun(runs)} {nextRun(runs)}</>}
           {" "}<a className="link" href={AGENT_RUNS_URL}>All agent runs on GitHub</a>
+        </dd>
+        <dt>Last notice</dt>
+        <dd>
+          {lastNotice
+            ? <>{ago(now - new Date(lastNotice.at).getTime())}, to {lastNotice.to.map((p) => PARTY_LABEL(v, p)).join(" and ")}: {lastNotice.subject}. </>
+            : "None in the last 36 hours. "}
+          <Link className="link" href={`/app/contracts/${v.contract.id}/notices`}>All notices</Link>
         </dd>
       </dl>
     </section>

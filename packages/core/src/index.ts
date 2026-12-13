@@ -9,3 +9,4 @@ export * from "./ledger";
 export * from "./sign";
 export * from "./reader";
 export * from "./brief";
+export * from "./notice";

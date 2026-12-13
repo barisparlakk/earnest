@@ -6,7 +6,7 @@
  *   FileStore      JSON files on the local disk, the default.
  *                    <dir>/contracts/<id>.json
  *                    <dir>/<id>/samples.jsonl | events.jsonl | trades.jsonl | explanations.jsonl
- *                             | founder.jsonl | calls.jsonl | settlements.jsonl | evidence.jsonl | raw.jsonl
+ *                             | founder.jsonl | calls.jsonl | settlements.jsonl | evidence.jsonl | raw.jsonl | notices.jsonl
  *   SupabaseStore  Hosted Postgres through Supabase's REST API (supabase/schema.sql), used when
  *                  SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are both set. Lets the web app run
  *                  where there is no disk to write to.
@@ -21,8 +21,8 @@ import type {
   CallRecord, Contract, FounderDecision, FrozenEvidence, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
 } from "./types";
 
-export type Stream = "samples" | "events" | "trades" | "explanations" | "founder" | "calls" | "settlements" | "evidence" | "raw";
-export const STREAMS: Stream[] = ["samples", "events", "trades", "explanations", "founder", "calls", "settlements", "evidence", "raw"];
+export type Stream = "samples" | "events" | "trades" | "explanations" | "founder" | "calls" | "settlements" | "evidence" | "raw" | "notices";
+export const STREAMS: Stream[] = ["samples", "events", "trades", "explanations", "founder", "calls", "settlements", "evidence", "raw", "notices"];
 
 export interface StoreData {
   contract: Contract;

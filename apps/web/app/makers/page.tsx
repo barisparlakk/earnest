@@ -86,8 +86,8 @@ export default async function Makers() {
               <span className="marker">The breach call</span>
               <h2 className="h2">The call starts from the day&rsquo;s numbers.</h2>
               <p className="lede">
-                After two missed hours, the day&rsquo;s Calls page offers an ElevenLabs voice call, started from the browser by whoever has that page open. Nothing notifies anyone yet, so the
-                team has to send you there. The agent says it is an AI, reads you the venue, the hours and the readings, and asks what happened.
+                After two missed hours the agent sends you and the founder a notice on its own, with the venue, the hours and a link to the day, on the
+                contract&rsquo;s Notices page and its feeds (and a Discord or Slack webhook where one is set). The day&rsquo;s Calls page then offers an ElevenLabs voice call, started from the browser. The agent says it is an AI, reads you the venue, the hours and the readings, and asks what happened.
               </p>
               <dl className="kv" style={{ marginTop: 6 }}>
                 <dt>Exchange outage</dt><dd>Excuses each breach hour in which the exchange&rsquo;s ticker was stale in at least half the readings, when the day&rsquo;s stale hours stay within two. A missing ticker or a longer stale stretch goes to the founder. Not a pool shortfall</dd>

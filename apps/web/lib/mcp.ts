@@ -8,6 +8,7 @@ import { getView, liveContracts, type DayView, type View } from "./data";
 import { agentRuns, AGENT_RUNS_URL } from "./runs";
 import { rpcUrl } from "./solana";
 import { hourRange, missedRuns, tidyFinding } from "./ledger";
+import { noticesOf } from "./notices";
 
 export const DEFAULT_ORIGIN = "https://earnest-rust.vercel.app";
 export const SOURCE = "CoinGecko API readings, judged by Earnest's rules";
@@ -371,5 +372,27 @@ export async function readMakerExplanation(origin: string, contractId: string, d
     note: "Nothing is recorded. The maker checks these fields, signs the message with a wallet on record within ten minutes of at, and submits it on the day's page, where Earnest checks the reason against its readings.",
     page: `${origin}/app/contracts/${v.contract.id}/${day}`,
     source: sourceOf(v),
+  });
+}
+
+/** list_notices: what the agent told the maker and the founder on its own, newest first. */
+export async function listNotices(origin: string, contractId: string, to?: "maker" | "founder"): Promise<ToolResult> {
+  const l = await load(contractId);
+  if ("error" in l) return l.error;
+  const notices = (await noticesOf(l.v, to)).slice(0, 50);
+  return ok({
+    contract: l.v.contract.id,
+    kind: kindOf(l.v),
+    ...(isSample(l.v) ? { note: `${SAMPLE_NOTE} These are the notices the agent would have sent on its generated days.` } : {}),
+    notices: notices.map((n) => ({
+      kind: n.kind, day: n.day, to: n.to, sentAt: n.at, becameDueAt: n.dueAt, subject: n.subject, body: n.body, trailer: n.trailer,
+      wording: n.source === "ai" ? "open model on Groq, figures checked against the day" : "Earnest's own",
+      deliveries: n.deliveries.map((d) => ({ channel: d.channel, party: d.party, ok: d.ok })),
+      url: `${origin}${n.path}`,
+    })),
+    feeds: {
+      maker: `${origin}/api/contracts/${l.v.contract.id}/notices?format=atom&to=maker`,
+      founder: `${origin}/api/contracts/${l.v.contract.id}/notices?format=atom&to=founder`,
+    },
   });
 }
