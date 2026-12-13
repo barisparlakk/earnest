@@ -165,7 +165,7 @@ export default async function Docs() {
                 <li><span className="code">/api/contracts/&#123;id&#125;/raw/&#123;day&#125;</span> serves the CoinGecko answers kept for that day&rsquo;s readings. Hash an entry&rsquo;s <span className="code">calls</span> as canonical JSON and you get the <span className="code">rawDigest</span> the evidence lists for that reading.</li>
                 <li><span className="code">pnpm earnest verify &#123;id&#125; &#123;day&#125; --remote</span> does it end to end from public sources. It fetches the evidence and hashes it, finds the payment&rsquo;s signature through this site&rsquo;s MCP server, reads the memo from that transaction on a Solana RPC (set <span className="code">SOLANA_RPC_URL</span> to use your own), and checks that the memo names the same contract and day and carries the same hash. It then hashes every raw answer and compares it with its digest. Readings from before 22:39 UTC on 12 December have no raw answers, and it says how many.</li>
               </ul>
-              <p>The command doesn&rsquo;t read the payment&rsquo;s amount or who received it; open the transaction on the explorer for those.</p>
+              <p>It also reads the payment transaction itself: that it succeeded, that the vault signed it and paid its fee, that the USDC left the vault and reached the maker&rsquo;s payout wallet, and that the amount follows from the memo&rsquo;s share of the day&rsquo;s fee. The vault and payout addresses it checks against come from this site&rsquo;s contract pages, and the report says so.</p>
             </section>
 
             <section id="run">

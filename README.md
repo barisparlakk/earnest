@@ -22,7 +22,7 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
   - EAR-0004's terms memo is on chain too, but that contract was dropped before it was ever paid: its terms came from one unusually deep reading. Ids are never reused once written on chain.
   - An earlier stand-in, [EAR-0002](https://earnest-rust.vercel.app/app/contracts/EAR-0002) on a token with no exchange books, ran for 12 December and is retired; that day was [paid in full](https://explorer.solana.com/tx/2umw4LVjLfdyy51cdBc9AJTNYQouuKh2XmF94UJEmc6sVuTCAwJGaXV6LZ9X6JnH1xP5PYcDDD9RWijRSQeYRpZP?cluster=devnet).
 - **Ask it from your own agent.** Earnest serves its statements over MCP at `https://earnest-rust.vercel.app/api/mcp` (read-only, Streamable HTTP). Add it with `claude mcp add --transport http earnest https://earnest-rust.vercel.app/api/mcp`, or the same URL in any MCP client, then ask "what did EAR-0005 earn on 12 December, and does the hash match the chain?". Five tools: `list_contracts`, `get_day`, `get_ledger`, `verify_day` (hashes the saved evidence and reads the memo from the Solana transaction) and `agent_status`. Every answer carries the numbers, the findings and the transaction, from the same ledger the pages show.
-- **Locally, with no keys.** `pnpm install && pnpm dev` opens the site with the sample contract. `pnpm earnest verify EAR-0005 2026-12-12 --remote` checks a paid live day from public sources only: it hashes the day's evidence from the site, reads the memo from the Solana transaction, and recomputes the digest of every CoinGecko answer kept for that day. Recording live data needs a CoinGecko key, and settling needs a funded devnet vault (see Running it).
+- **Locally, with no keys.** `pnpm install && pnpm dev` opens the site with the sample contract. `pnpm earnest verify EAR-0005 2026-12-12 --remote` checks a paid live day from public sources only: it hashes the day's evidence from the site, reads the memo from the Solana transaction, checks that the vault signed it and that the USDC went to the maker's payout wallet in the amount the memo implies, and recomputes the digest of every CoinGecko answer kept for that day. Recording live data needs a CoinGecko key, and settling needs a funded devnet vault (see Running it).
 
 ## Where the AI is
 
@@ -187,7 +187,7 @@ With Supabase, the setup page doesn't save new contracts unless `EARNEST_WEB_CON
 2. Add these repository secrets: `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VAULT_KEY` (the contents of `keys/vault.json`) and optionally `SOLANA_RPC_URL`. With the GitHub CLI: `gh secret set VAULT_KEY < keys/vault.json`.
 3. Stop any agent running elsewhere, then start the workflow from the Actions tab or with `gh workflow run agent.yml`.
 
-Before each payment the agent reads the vault's history on chain and looks for that day's memo. If the payment is already there, from a run that stopped before recording it, the agent records that transaction and doesn't pay again. It also refuses to pay a contract whose vault address isn't the key it was given.
+Before each payment the agent reads the vault's history on chain and looks for that day's memo, counting only transactions the vault itself signed that moved USDC to the maker (a memo anyone can write doesn't count). If the payment is already there, from a run that stopped before recording it, the agent records that transaction and doesn't pay again. It also refuses to pay a contract whose vault address isn't the key it was given.
 
 ### Keys
 

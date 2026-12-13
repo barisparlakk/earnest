@@ -102,7 +102,7 @@ export function FundEscrow({ contractId, dailyUsdc }: { contractId: string; dail
     <section aria-labelledby="fund-h" style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 640 }}>
       <h2 id="fund-h" className="h3">Fund the escrow</h2>
       <p className="small" style={{ margin: 0 }}>
-        Add devnet USDC to this contract's vault from your own wallet. One day of the fee is {dailyUsdc.toLocaleString("en-US", { maximumFractionDigits: 4 })} USDC.
+        Add devnet USDC to this contract's vault from your own wallet. One day of the fee is {dailyUsdc.toLocaleString("en-US", { maximumFractionDigits: 6 })} USDC.
         Your wallet needs to be set to Solana devnet, and it shows the transaction before anything is sent.
       </p>
 
