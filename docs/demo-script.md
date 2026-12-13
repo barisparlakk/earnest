@@ -39,9 +39,9 @@ The sample contract is generated data and labelled as such; its payments are dry
 
 ## 2:10 to 2:40. Paid, with proof
 
-**Show:** EAR-0005's payouts page, then the paid day's transaction on the explorer with the memo. Back on that day's statement, press "Check the hash against the chain".
+**Show:** EAR-0005's payouts page, then 12 December's statement (`/app/contracts/EAR-0005/2026-12-12`): the one red depth hour at 23:00 on Bybit. Then the transaction on the explorer with the memo. Back on the statement, press "Check the hash against the chain".
 
-> Each closed day is one Solana transaction: the earned USDC to the maker, and a memo with the sha256 of everything behind the decision, every reading and every ruling. The evidence is saved before the money moves. Anyone can download it and hash it. Here the browser does it, reads the memo from the transaction on Solana, and gets the same hash.
+> This one is live. On 12 December, at eleven at night, Bybit's depth on MPLX read seven thousand three hundred dollars against a fifteen-thousand minimum. One hour out of twelve on depth, so the maker got ninety-five percent and twenty-four dollars stayed in escrow. Nobody had to notice it. Each closed day is one Solana transaction: the earned USDC to the maker, and a memo with the sha256 of everything behind the decision, every reading and every ruling. The evidence is saved before the money moves. Anyone can download it and hash it. Here the browser does it, reads the memo from the transaction on Solana, and gets the same hash.
 
 ## 2:40 to 3:00. Why it matters
 
