@@ -1,7 +1,8 @@
 import { founderMessage, verifyFounderSignature, type FounderChoice, type FounderDecision } from "@earnest/core";
-import { usd } from "@/lib/data";
+import { fmtDay, usd } from "@/lib/data";
 import { LIVE_LOCKED, NO_CONTRACT, bad, newId, storeFor } from "@/lib/write";
 import { guard, readJson } from "@/lib/guard";
+import { dayAsItStands } from "@/lib/ledger";
 
 const CHOICES: FounderChoice[] = ["approve_hold", "release_full", "release_pct"];
 /** How far a signed decision's time may be from the server's clock. */
@@ -13,10 +14,14 @@ const said = (choice: FounderChoice, pct?: number) =>
     : choice === "release_full" ? "Released the full day's fee."
     : `Released ${pct}% of the day's fee.`;
 
+const cents = (n: number) => Math.round(n * 100) / 100;
+
 /**
  * Records the founder's decision on a hold. Held money stays in escrow either way until released.
  * A decision signed with a wallet is checked here against the message rebuilt from the request; on a live
  * contract that signature, from the founder's wallet on record, is what lets the decision in.
+ * A day already paid on chain takes only a release of more than was paid: the agent sends the difference on its next
+ * round. What the day pays before and after is read from the day as it would stand, not from the record of what was paid.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -53,9 +58,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const before = v.days.find((d) => d.judgment.day === b.day);
   if (!before) return bad("No such day on this contract", 404);
+  // A paid day is shown as it was paid, so the numbers that matter here come from the day as the ledger computes it now.
+  const standing = live ? (await dayAsItStands(v.contract.id, b.day)) ?? before : before;
+  const prior = before.settlement?.status === "confirmed" ? before.settlement : undefined;
+  const fee = standing.judgment.dailyFeeUsd;
+  if (prior && before.judgment.status !== "open") {
+    const releases = b.choice === "release_full" ? fee : b.choice === "release_pct" ? cents(fee * Math.max(0, Math.min(100, Number(b.releasePct) || 0)) / 100) : null;
+    if (releases !== null && releases <= prior.payUsd) {
+      return bad(`${fmtDay(b.day, { day: "numeric", month: "long" })} was already paid: ${usd(prior.payUsd)} of ${usd(fee)}, ${Math.round(prior.payUsd / fee * 100)}% of the day's fee. A release has to pay more than that. ${b.choice === "release_full" ? "The full fee is already paid." : "Choose a higher percentage, or release the rest."}`, 409);
+    }
+  }
   if (sig) {
     if (before.judgment.status === "open") return bad(`${b.day} hasn't closed yet. The founder rules on a closed day.`);
-    const earlier = before.judgment.founder?.at;
+    const earlier = standing.judgment.founder?.at;
     if (earlier && earlier >= sig.at!) return bad("A later decision is already recorded for this day.", 409);
   }
   const releasePct = b.choice === "release_pct" ? Math.max(0, Math.min(100, Number(b.releasePct) || 0)) : undefined;
@@ -66,9 +81,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     ...(sig ? { signer: sig.signer, signature: sig.signature, message: sig.message } : {}),
   };
   await w.append("founder", d);
-  const after = (await w.reload()).days.find((x) => x.judgment.day === b.day)!;
+  const after = live ? (await dayAsItStands(v.contract.id, b.day))! : (await w.reload()).days.find((x) => x.judgment.day === b.day)!;
+  // On a paid day nothing is taken back: what the maker has now is the larger of what was paid and what the day would pay.
+  const payAfter = prior ? Math.max(prior.payUsd, after.judgment.payUsd) : after.judgment.payUsd;
+  const heldAfter = prior ? cents(fee - payAfter) : after.judgment.heldUsd;
+  const owed = prior ? cents(payAfter - prior.payUsd) : 0;
+  const say = !prior ? `Recorded. ${usd(payAfter)} goes to the maker and ${usd(heldAfter)} stays in escrow.`
+    : owed > 0 ? `Recorded. ${usd(prior.payUsd)} of ${usd(fee)} is already paid. The other ${usd(owed)} you released is paid by the agent on its next round, with its own memo, and ${usd(heldAfter)} stays in escrow.`
+    : `Recorded. ${usd(prior.payUsd)} was already paid and nothing more is released. ${usd(fee - prior.payUsd)} stays in escrow.`;
   return Response.json({
-    decision: d, payBefore: before.judgment.payUsd, payAfter: after.judgment.payUsd, heldAfter: after.judgment.heldUsd,
-    say: `Recorded. ${usd(after.judgment.payUsd)} goes to the maker and ${usd(after.judgment.heldUsd)} stays in escrow.`,
+    decision: d, payBefore: standing.judgment.payUsd, payAfter, heldAfter,
+    ...(prior ? { paidUsd: prior.payUsd, owedUsd: owed } : {}),
+    say,
   });
 }

@@ -6,7 +6,8 @@ import { AppHeader } from "./AppHeader";
 import { AgentStatus } from "./AgentStatus";
 import { ContractTitle } from "./ContractTitle";
 import { fmtDay, fmtTime, pct, sealHours, usd, type View } from "@/lib/data";
-import { ledgerRows, plural } from "@/lib/ledger";
+import { ledgerRows, plural, recordedWords, tidyFinding, waitingNotice } from "@/lib/ledger";
+import { canWrite } from "@/lib/write";
 
 function Swatch({ s }: { s: "met" | "missed" | "excused" | "nodata" }) {
   return <span className="hcell howto-swatch" data-s={s} aria-hidden="true" />;
@@ -23,8 +24,9 @@ export function Overview({ v }: { v: View }) {
   const waiting = v.days.filter((d) => d.judgment.status === "awaiting_founder");
   const base = `/app/contracts/${c.id}`;
   const recent = [...v.days].reverse().flatMap((d) =>
-    d.judgment.findings.filter((f) => f.kind !== "founder_decision" && (f.severity !== "info" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "token_move")).map((f) => ({ f, day: d.judgment.day })),
+    d.judgment.findings.filter((f) => f.kind !== "founder_decision" && (f.severity !== "info" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "token_move")).map((f) => ({ f: tidyFinding(f, c), day: d.judgment.day })),
   ).slice(0, 6);
+  const writable = canWrite(v);
   const paidWord = v.source === "preview" ? "Paid in the preview" : "Paid to the maker";
   return (
     <>
@@ -34,8 +36,8 @@ export function Overview({ v }: { v: View }) {
 
         {waiting.length > 0 && (
           <div style={{ border: "1px solid var(--stamp)", background: "var(--stamp-wash)", padding: "14px 18px", marginBottom: 28, display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
-            <span>{fmtDay(waiting[0].judgment.day)} holds back more than the founder allowed. The founder decides before it settles.</span>
-            <Link className="link" href={`${base}/calls`}>Call the founder</Link>
+            <span>{sample ? `${fmtDay(waiting[0].judgment.day)} holds back more than the founder allowed. The founder decides before it settles.` : waitingNotice(waiting[waiting.length - 1].judgment)}</span>
+            <Link className="link" style={{ display: "inline-flex", alignItems: "center", minHeight: 44 }} href={`${base}/calls`}>{writable ? "Call the founder" : "Open the Calls page"}</Link>
           </div>
         )}
 
@@ -70,7 +72,12 @@ export function Overview({ v }: { v: View }) {
                 <Seal hours={sealHours(today.judgment.cells)} hash={today.sha256} size={280} animate label={`${live ? "Today's seal so far" : "Seal"}: ${pct(today.judgment.score)} earned`} />
                 <div className="seal-center"><span className="seal-disc"><span className="figure" style={{ fontSize: 24 }}>{pct(today.judgment.score)}</span></span></div>
               </div>
-              <div style={{ minWidth: 0 }}><LedgerGrid rows={ledgerRows(c, today.judgment)} /></div>
+              <div style={{ minWidth: 0 }}>
+                <LedgerGrid rows={ledgerRows(c, today.judgment)} />
+                {today.judgment.status === "open" && today.judgment.coverage.hours > 0 && (
+                  <p className="small" style={{ margin: "12px 0 0" }}>{recordedWords(today.judgment)}.</p>
+                )}
+              </div>
             </div></div>
             <details className="howto">
               <summary>How to read the hours</summary>
@@ -112,7 +119,13 @@ export function Overview({ v }: { v: View }) {
           </div>
           <div>
             <h2 className="h3" style={{ fontSize: 22, fontWeight: 460, marginBottom: 16 }}>Latest calls</h2>
-            {v.calls.length === 0 && <p className="small">No calls yet. After a breach of two hours or more, the Calls tab offers a call with the maker.</p>}
+            {v.calls.length === 0 && (
+              <p className="small">
+                {writable
+                  ? "No calls yet. After a breach of two hours or more, the Calls tab offers a call with the maker."
+                  : "No calls yet. Calls run on the sample contract here; on this one the founder rules in writing on the day\u2019s page."}
+              </p>
+            )}
             {[...v.calls].reverse().slice(0, 3).map((call) => (
               <Link key={call.id} href={`${base}/calls#${call.id}`} style={{ display: "grid", gridTemplateColumns: "70px 1fr", gap: 14, padding: "12px 0", borderTop: "1px solid var(--rule)", textDecoration: "none" }}>
                 <span className="small num">{fmtDay(call.day, { day: "numeric", month: "short" })}</span>

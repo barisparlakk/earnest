@@ -7,7 +7,7 @@ import { Transcript } from "@/components/app/Transcript";
 import { FounderSign } from "@/components/app/FounderSign";
 import { fmtDay, viewOr404, pct, usd, type View } from "@/lib/data";
 import { canWrite } from "@/lib/write";
-import { plural } from "@/lib/ledger";
+import { paidFigures, plural } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,7 @@ function setups(v: View): CallSetup[] {
       contractId: c.id, kind: "founder", day: j.day,
       title: j.heldUsd > 0 ? `Ask ${c.team.founderName} about holding ${usd(j.heldUsd)}` : `Ask ${c.team.founderName} about ${fmtDay(j.day, { day: "numeric", month: "long" })}`,
       brief: (j.heldUsd > 0
-        ? `On ${fmtDay(j.day, { day: "numeric", month: "long" })} the rules would hold back ${usd(j.heldUsd)}, more than the ${c.rules.founderApprovalHoldPct}% the founder lets Earnest hold alone. Earnest asks before it holds it.`
+        ? `On ${fmtDay(j.day, { day: "numeric", month: "long" })} the rules would hold back ${usd(j.heldUsd)}, ${j.dailyFeeUsd > 0 && j.heldUsd / j.dailyFeeUsd > c.rules.founderApprovalHoldPct / 100 ? `more than the ${c.rules.founderApprovalHoldPct}% the founder lets Earnest hold alone. Earnest asks before it holds it.` : "and the day needs the founder's say before it is settled. Earnest asks before it holds it."}`
         : `On ${fmtDay(j.day, { day: "numeric", month: "long" })} Earnest has readings for only ${j.coverage.recorded} of ${plural(j.coverage.hours, "contract hour")}, too few to pay on alone. It asks the founder first.`)
         + (j.founder ? ` ${c.team.founderName} has already ruled on this day; a new call's decision replaces that one.` : ""),
       payUsd: j.payUsd, feeUsd: j.dailyFeeUsd,
@@ -65,6 +65,7 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
   const writable = canWrite(v);
   const toSign = [...v.days].reverse().find((d) => d.judgment.status === "awaiting_founder") ?? [...v.days].reverse().find((d) => d.judgment.heldUsd > 0 && d.judgment.status !== "open");
   const canSign = !!toSign && (v.source === "preview" || !!c.team.founderWallet);
+  const paid = canSign && toSign ? await paidFigures(v, toSign) : null;
   const sampleCalls = `/app/contracts/${sampleContract().id}/calls`;
   return (
     <>
@@ -72,21 +73,22 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={c} />
         <section style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-          {s.length === 0 && <p className="small">Nothing to call about. Earnest offers a call with the maker after a breach of two hours or more, and the founder before holding back more than {c.rules.founderApprovalHoldPct}% of a day.</p>}
+          {s.length === 0 && writable && <p className="small">Nothing to call about. Earnest offers a call with the maker after a breach of two hours or more, and the founder before holding back more than {c.rules.founderApprovalHoldPct}% of a day.</p>}
           {writable && s.map((x) => <CallConsole key={x.kind + x.day} setup={x} />)}
           {!writable && (
             <p className="small" style={{ maxWidth: 640 }}>
-              {s.length > 0 ? "Calls on a live contract are taken where its agent runs, since their outcome changes what the maker is paid. " : ""}
-              Both calls, to the maker about a breach and to the founder about a hold, can be tried on the <Link className="link" href={sampleCalls}>sample contract</Link>.
+              Calls run on the sample contract here, since a call&rsquo;s outcome changes what the maker is paid.
+              {toSign ? <> On this contract the founder rules in writing on <Link className="link" href={`/app/contracts/${c.id}/${toSign.judgment.day}`}>the day&rsquo;s page</Link>{canSign ? ", or below" : ""}.</> : " On a live contract the founder rules in writing on the day\u2019s page."}
+              {" "}Both calls, to the maker about a breach and to the founder about a hold, can be tried on the <Link className="link" href={sampleCalls}>sample contract</Link>.
             </p>
           )}
         </section>
         {canSign && toSign && (
           <section style={{ marginTop: 40 }}>
-            <p className="small" style={{ maxWidth: 640, margin: 0 }}>Or decide in writing, signed with your wallet. No call needed.</p>
+            <p className="small" style={{ maxWidth: 640, margin: 0 }}>{writable ? "Or decide in writing, signed with your wallet. No call needed." : `${c.team.founderName} decides in writing, signed with their wallet. No call needed.`}</p>
             <FounderSign
               contractId={c.id} day={toSign.judgment.day} dayLabel={fmtDay(toSign.judgment.day, { day: "numeric", month: "long" })}
-              payUsd={toSign.judgment.payUsd} heldUsd={toSign.judgment.heldUsd} feeUsd={toSign.judgment.dailyFeeUsd}
+              payUsd={toSign.judgment.payUsd} heldUsd={toSign.judgment.heldUsd} feeUsd={toSign.judgment.dailyFeeUsd} paid={paid ? { usd: paid.paidUsd, pendingUsd: paid.pendingUsd } : undefined}
               founderWallet={v.source === "preview" ? undefined : c.team.founderWallet} founderName={c.team.founderName}
             />
           </section>

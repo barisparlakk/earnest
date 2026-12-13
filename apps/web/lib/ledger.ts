@@ -1,5 +1,7 @@
-import { COMPONENT_LABEL, venueName, type Contract, type DayJudgment, type HourCell } from "@earnest/core";
+import { COMPONENT_LABEL, buildLedger, venueName, type Contract, type DayJudgment, type FounderDecision, type HourCell, type LedgerDay } from "@earnest/core";
+import { openStore } from "@earnest/core/store";
 import type { LedgerRow } from "@/components/LedgerGrid";
+import { DATA_DIR, fmtDay, pct, usd, type DayView, type View } from "./data";
 
 const ORDER = { spread: 0, depth: 1, pool: 2 } as const;
 
@@ -35,16 +37,67 @@ export function hourRange(from: number, toExclusive: number): string {
   return `${clock(from)}–${clock(toExclusive)} UTC`;
 }
 
+const BOOK_ONLY_PRICE = "±2% depth in dollars falls with the price, so a depth miss in this window may come from the price, not the book.";
+
 /**
- * Core writes a day's last hour as "00:00" (and a whole day as "00:00–00:00"). Said that way it reads as an empty range,
- * so the web shows the end of the day as 24:00. Display only: the finding itself, and the evidence hash, are untouched.
+ * Display fixes for text that comes from core, whose findings (and the evidence hash) stay untouched.
+ * Core writes a day's last hour as "00:00" (and a whole day as "00:00–00:00"), which reads as an empty range, so the web
+ * shows the end of the day as 24:00. It also says "1 anomalous readings", and tells every contract that a pool miss may come
+ * from the price, which is no use to one with no pool: pass the contract and that sentence is about the order book instead.
  */
-export function tidyFinding<T extends { title: string; detail: string }>(f: T): T {
+export function tidyFinding<T extends { title: string; detail: string; kind?: string }>(f: T, c?: Pick<Contract, "venues">): T {
+  let detail = f.detail.replace(/^00:00–00:00 UTC\./, "All day (00:00–24:00 UTC).").replace(/^(\d\d:00)–00:00 UTC\./, "$1–24:00 UTC.");
+  if (f.kind === "token_move" && c && c.venues.pools.length === 0) {
+    detail = detail.replace(/It does lower the dollar value of a pool position, so a pool miss in (?:these hours|this hour) may come from the price rather than from liquidity being pulled\./, BOOK_ONLY_PRICE);
+  }
   return {
     ...f,
-    title: f.title.replace(/ missed for 24 hours$/, " missed all day"),
-    detail: f.detail.replace(/^00:00–00:00 UTC\./, "All day (00:00–24:00 UTC).").replace(/^(\d\d:00)–00:00 UTC\./, "$1–24:00 UTC."),
+    title: f.title.replace(/ missed for 24 hours$/, " missed all day").replace(/^1 anomalous readings\b/, "1 anomalous reading"),
+    detail,
   };
+}
+
+/** How far up a day's rulings a finding goes: breaches and dumping first, then what was explained or decided, then notes. */
+export function findingRank(f: { kind: string }): 0 | 1 | 2 {
+  if (f.kind === "breach" || f.kind === "loan_sale" || f.kind === "snapshot_gaming") return 0;
+  if (f.kind.startsWith("explanation") || f.kind === "founder_decision") return 1;
+  return 2;
+}
+
+/** Breaches first, in the order core made them within each group. */
+export const bySeriousness = <T extends { kind: string }>(fs: T[]): T[] => [...fs].sort((a, b) => findingRank(a) - findingRank(b));
+
+/** How a day's recorded hours read: on an open day the hour in progress counts toward the score but isn't a finished hour. */
+export const recordedWords = (j: Pick<DayJudgment, "status" | "coverage">) =>
+  j.status === "open"
+    ? `${j.coverage.recorded} of ${plural(j.coverage.hours, "finished contract hour")} recorded; the hour in progress counts as it goes`
+    : `${j.coverage.recorded} of ${plural(j.coverage.hours, "contract hour")}`;
+
+/**
+ * What a confirmed payment already covers on a day, and what the founder has signed since that the agent hasn't paid yet.
+ * Null when the day wasn't paid on chain (the sample's dry runs aren't). A paid day is shown as it was paid, so the
+ * decision waiting for the agent only shows in the day as it would stand now, which is read from the store.
+ */
+export async function paidFigures(v: Pick<View, "source" | "contract">, d: DayView): Promise<null | { paidUsd: number; pendingUsd: number }> {
+  if (d.settlement?.status !== "confirmed") return null;
+  const paidUsd = d.settlement.payUsd;
+  if (v.source === "preview") return { paidUsd, pendingUsd: 0 };
+  const now = await dayAsItStands(v.contract.id, d.judgment.day);
+  return { paidUsd, pendingUsd: now ? Math.max(0, round2(now.judgment.payUsd - paidUsd)) : 0 };
+}
+
+/** The line for a closed day that waits on the founder, on the landing page and at the top of the Overview. */
+export const waitingNotice = (j: Pick<DayJudgment, "day" | "score" | "heldUsd">) =>
+  `${fmtDay(j.day, { day: "numeric", month: "long" })} is waiting on the founder: ${pct(j.score, 0)} earned, ${usd(j.heldUsd)} would be held. Nothing is paid for it until the founder rules.`;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A live contract's day as the ledger computes it now, optionally with one more founder decision. Not the as-paid record. */
+export async function dayAsItStands(contractId: string, day: string, more?: FounderDecision): Promise<LedgerDay | null> {
+  const data = await openStore(DATA_DIR).load(contractId);
+  if (!data) return null;
+  const l = await buildLedger({ ...data, founder: more ? [...data.founder, more] : data.founder, now: new Date().toISOString() });
+  return l.days.find((d) => d.judgment.day === day) ?? null;
 }
 
 export interface MissedRun {

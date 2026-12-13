@@ -77,7 +77,7 @@ export function LedgerGrid({ rows, compact = false }: { rows: LedgerRow[]; compa
       <div aria-live="polite" style={{ minHeight: 44, borderTop: "1px solid var(--rule)", paddingTop: 10, fontSize: 14.5, display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline" }}>
         {shown ? (
           <>
-            <span className="num" style={{ fontWeight: 600 }}>{hh(shown.cell.hour)}:00–{hh((shown.cell.hour + 1) % 24)}:00 UTC</span>
+            <span className="num" style={{ fontWeight: 600 }}>{hh(shown.cell.hour)}:00–{hh(shown.cell.hour + 1)}:00 UTC</span>
             <span>{shown.row.label}, {shown.row.sub}</span>
             <span className="num">{fmtValue(shown.cell.value, shown.row.unit)} against {shown.row.unit === "pct" ? `${shown.cell.threshold}% max` : `${fmtValue(shown.cell.threshold, "usd")} min`}</span>
             <span style={{ color: shown.cell.status === "missed" ? "var(--stamp)" : "var(--ink)", fontWeight: 600 }}>{STATUS_WORD[shown.cell.status]}</span>

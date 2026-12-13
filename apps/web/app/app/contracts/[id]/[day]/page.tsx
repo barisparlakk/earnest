@@ -8,6 +8,7 @@ import { Transcript } from "@/components/app/Transcript";
 import { FounderSign } from "@/components/app/FounderSign";
 import { RawDownload } from "@/components/app/RawDownload";
 import { firstRowAt, fmtDay, viewOr404 } from "@/lib/data";
+import { paidFigures } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,8 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
   const rawLate = rawFrom && readingFrom && rawFrom > readingFrom ? rawFrom : null;
   // A live contract takes a signed decision only from its founder's wallet, so without one there is nothing to sign with.
   const canSign = j.status !== "open" && (j.status === "awaiting_founder" || j.heldUsd > 0) && (v.source === "preview" || !!v.contract.team.founderWallet);
+  // A day already paid on chain can only be released further, so the form needs to know what went out.
+  const paid = canSign ? await paidFigures(v, d) : null;
   return (
     <>
       <AppHeader contractId={v.contract.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="statements" />
@@ -43,7 +46,7 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
         {canSign && (
           <FounderSign
             contractId={v.contract.id} day={day} dayLabel={fmtDay(day, { day: "numeric", month: "long" })}
-            payUsd={j.payUsd} heldUsd={j.heldUsd} feeUsd={j.dailyFeeUsd}
+            payUsd={j.payUsd} heldUsd={j.heldUsd} feeUsd={j.dailyFeeUsd} paid={paid ? { usd: paid.paidUsd, pendingUsd: paid.pendingUsd } : undefined}
             founderWallet={v.source === "preview" ? undefined : v.contract.team.founderWallet} founderName={v.contract.team.founderName}
           />
         )}

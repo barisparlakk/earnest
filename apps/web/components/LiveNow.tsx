@@ -2,7 +2,7 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import type { Breach } from "@earnest/core";
 import { fmtDay, getView, liveContracts, pct, usd } from "@/lib/data";
-import { missedRunRuling, missedRuns } from "@/lib/ledger";
+import { missedRunRuling, missedRuns, waitingNotice } from "@/lib/ledger";
 
 /** What the landing page shows for one live contract. Plain data, so it can sit in a cache. */
 interface LiveRow {
@@ -11,6 +11,8 @@ interface LiveRow {
   /** The latest day with a confirmed payment, if there is one yet. */
   paid: null | { day: string; score: number; payUsd: number; heldUsd: number; reason: string | null; signature: string; network: "devnet" | "mainnet-beta" };
   lastReadingAt: string | null;
+  /** The newest closed day that waits on the founder, as the sentence the page shows. */
+  waiting: string | null;
 }
 
 const TTL_MS = 60_000;
@@ -41,6 +43,7 @@ async function liveRows(): Promise<LiveRow[]> {
       const v = await getView(c.id);
       if (!v) return null;
       const paid = [...v.days].reverse().find((d) => d.judgment.status === "settled" && d.signature);
+      const waiting = [...v.days].reverse().find((d) => d.judgment.status === "awaiting_founder");
       return {
         id: c.id,
         title: `${c.token.symbol} with ${c.maker.name}`,
@@ -53,6 +56,7 @@ async function liveRows(): Promise<LiveRow[]> {
           signature: paid.signature!, network: paid.settlement?.network ?? c.escrow.network,
         } : null,
         lastReadingAt: v.lastReadingAt,
+        waiting: waiting ? waitingNotice(waiting.judgment) : null,
       };
     }))).filter((r): r is LiveRow => r !== null);
     cached = { at: Date.now(), rows };
@@ -118,6 +122,12 @@ export async function LiveNow() {
                   <Link className="link" style={linkStyle} href={`/app/contracts/${r.id}`}>Open the contract</Link>
                 </div>
               </>
+            )}
+            {r.waiting && (
+              <p className="small" style={{ gridColumn: "1 / -1", margin: 0, display: "flex", flexWrap: "wrap", columnGap: 18, alignItems: "center" }}>
+                <span>{r.waiting}</span>
+                <Link className="link" style={linkStyle} href={`/app/contracts/${r.id}/calls`}>Open the Calls page</Link>
+              </p>
             )}
           </li>
         ))}

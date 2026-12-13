@@ -94,15 +94,19 @@ export async function listContracts(origin: string): Promise<ToolResult> {
       retired: c.retired ? { from: c.retired.from, reason: c.retired.reason } : false,
       vault: { address: c.escrow.vault, network: c.escrow.network, explorer: explorerAddress(c.escrow.vault, c.escrow.network) },
       links: links(origin, c.id),
+      source: c.sample ? SAMPLE_SOURCE : SOURCE,
       ...(c.sample ? { note: SAMPLE_NOTE } : {}),
     })),
   });
 }
 
-/** A run of missed or excused hours as an agent reads it. from and to are UTC hours, to exclusive, so 23 to 24 is the last hour. */
+/**
+ * A run of missed or excused hours as an agent reads it. from and to are UTC hours and both are inclusive, like a breach's
+ * fromHour and toHour, so a run in the last hour is from 23 to 23. toExclusive is the hour the run ends at: 24 for that run.
+ */
 function runOut(r: ReturnType<typeof missedRuns>[number]) {
   return {
-    term: r.component, venue: r.venueName, from: r.from, to: r.to + 1, hours: r.hours, utc: hourRange(r.from, r.to + 1),
+    term: r.component, venue: r.venueName, from: r.from, to: r.to, toExclusive: r.to + 1, hours: r.hours, utc: hourRange(r.from, r.to + 1),
     value: r.value === null ? null : round(r.value, 2), limit: r.limit,
     unit: r.component === "spread" ? "percent" : "usd",
     ruledBreach: r.breach,
@@ -129,7 +133,9 @@ export async function getDay(origin: string, contractId: string, day: string): P
     ...(isSample(v) ? { note: SAMPLE_NOTE } : {}),
     scaleNote: scaleNote(c, isSample(v)),
     status: j.status,
-    statusMeaning: d.settlement?.status === "dry_run" ? "Settled as a dry run on the sample contract: the payment was worked out but nothing was sent." : STATUS_MEANING[j.status],
+    statusMeaning: d.settlement?.status === "dry_run" ? "Settled as a dry run on the sample contract: the payment was worked out but nothing was sent."
+      : j.status === "open" && isSample(v) ? "The sample's data ends at 15:40 UTC on its last day, so that day stays open."
+      : STATUS_MEANING[j.status],
     score: round(j.score),
     payUsd: j.payUsd,
     heldUsd: j.heldUsd,
@@ -140,11 +146,12 @@ export async function getDay(origin: string, contractId: string, day: string): P
       component: s.component, weight: round(s.weight), metShare: round(s.score),
       hoursMet: s.met, hoursExcused: s.excused, hoursMissed: s.missed,
     })),
+    hoursNote: "In missedHours and excusedHours, from and to are UTC hours and both are inclusive (to is the last hour of the run); toExclusive is the hour the run ends at.",
     missedHours: missedRuns(c, j).filter((r) => r.state === "missed").map(runOut),
     excusedHours: missedRuns(c, j).filter((r) => r.state === "excused").map(runOut),
     breaches: j.breaches.map((b) => ({ component: b.component, venue: b.venueName, fromHour: b.fromHour, toHour: b.toHour, hours: b.hours, worstValue: b.worstValue, threshold: b.threshold })),
     findings: [...j.findings].sort((a, b) => SERIOUS_FIRST[a.severity] - SERIOUS_FIRST[b.severity])
-      .map(tidyFinding).map((f) => ({ kind: f.kind, severity: f.severity, title: f.title, detail: f.detail, hours: f.hours ?? [], ...(f.venue ? { venue: f.venue } : {}) })),
+      .map((f) => tidyFinding(f, c)).map((f) => ({ kind: f.kind, severity: f.severity, title: f.title, detail: f.detail, hours: f.hours ?? [], ...(f.venue ? { venue: f.venue } : {}) })),
     founderDecision: j.founder
       ? {
         choice: j.founder.choice, ...(j.founder.releasePct !== undefined ? { releasePct: j.founder.releasePct } : {}),
