@@ -1,0 +1,97 @@
+Squads custody run on Solana devnet, 13 December 2026: a day paid by the agent key alone, what the spending limit refuses, and a refund both members approved.
+Public keys, addresses, signatures and program output only; the key files stay in apps/agent/scratch/ and are not published.
+The refusals in step 6 were returned by the Squads program in transaction simulation (preflight), so they have no signatures.
+
+RPC: devnet
+Keys saved in apps/agent/scratch/ (not committed). Squads program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf
+  feePayer 2FADXvzRxzmWpZHECoTnuHCVhtrAr6KQoL8wtZebBRyR
+  team     An2tyjDJeDDdFckRuthU8iAXSPdfFpWeWC3TYv4DCmZH
+  maker    3JxMXNKL4YpmapJmPVjtDxZWAcZr8E9ti1QM6y9TA3WB
+  agent    CeajtmuKS9nZTWj7BXf6iA2DqMFhwCPFNYh83vtx23XB
+
+1. Fund the fee payer from the devnet faucet
+  fee payer already holds 10 SOL
+  fee payer funds the agent and the team key: https://explorer.solana.com/tx/5je56QnNFavEogLWUmRZXeVR59TsG166PS1VUHEvfkbQFhoSpg3BFudrNve69JXBiezzB5g5f1T1VYgNgtJeHkwA?cluster=devnet
+
+2. A throwaway mint, 6 decimals
+  mint EFTgfxJtmDuT7jKbCJmTcmhbCtey9tfNBdfTRptmrVWy
+
+3. Multisig (team and maker, 2 of 2, agent without permissions) and a daily spending limit
+  create multisig: https://explorer.solana.com/tx/3HvjQsXRYwzi6WSRfvdthFNhWYRr6yHHJroNhDu57puvnSATYesa2eAjjTKih2sZdHAdJCs1wVp1cCfhFWvhhJGQ?cluster=devnet
+  config transaction, proposal and team's approval: https://explorer.solana.com/tx/3yXkDZrwaYFuNEsSLxskVjUkqBQ533HF5n8EXEzRtNnCg98ZSMhyNJfGa74khaQcUVPNK8QHc7fCFruxr6WuBYXu?cluster=devnet
+  maker's approval: https://explorer.solana.com/tx/219kDe14UwLD4tGQxZvBPb4HBfL49q6PZ4G9Mu3aEgUosufAttwcY2Wdb5tHLMf9JZ9DcafMmqpBQTecSCh3vCNF?cluster=devnet
+  execute: spending limit added: https://explorer.solana.com/tx/3NPbr33qKbjDRC9EC8myqitZxDjVd9k7wJVTcaLoSVKAnx2emY7eZPgqH7XoX3nmngPnfqhwvb2g97w2JmR3CCPm?cluster=devnet
+  vault token account created: https://explorer.solana.com/tx/4YsBJFW9Z1kYraeQZfrWvd8AK3ttVFEoSsdowEcsbxwbwLVsYuiLiEZZnB1AaLBaYpcQxB49VuaKrmbPXh7eQTMj?cluster=devnet
+  multisig       https://explorer.solana.com/address/6yAptBneqRKxhmW11YHvLny6hqsjgfeaspeRQkY3FUkN?cluster=devnet
+  spending limit https://explorer.solana.com/address/BxxfaAfAdAD8TUidQ2Qo19N4Hd33NkM7kwpBpp6cJvhe?cluster=devnet
+  vault PDA      https://explorer.solana.com/address/7gSgMpcZPzPg3JGVrkYjwYETFDVCXWATxk9gZ9SNmhJR?cluster=devnet
+  threshold 2, config authority 11111111111111111111111111111111, members:
+    3JxMXNKL4YpmapJmPVjtDxZWAcZr8E9ti1QM6y9TA3WB permissions mask 7
+    An2tyjDJeDDdFckRuthU8iAXSPdfFpWeWC3TYv4DCmZH permissions mask 7
+    CeajtmuKS9nZTWj7BXf6iA2DqMFhwCPFNYh83vtx23XB permissions mask 0
+
+4. Fund the vault PDA with 10 tokens
+  vault token account: https://explorer.solana.com/tx/5eBuoy9cdtCXEPJQdM26fhpAFV5vGkwSoKQ3fihJHXwBQkYyrizwDcxETfpVLJCReGgezd6rzU5C5oxWiUgENEx4?cluster=devnet
+  vault holds 10 tokens
+
+5. The agent pays one day's fee through the limit, alone, with the day's memo
+  memo: earnest:v1 EAR-TEST 2026-12-13 pay=10000bps sha256=846ecda53fdcf93407f6ffb040f39054f1744a0d6c4336d147fc68249ed4221e
+  squadsPay (signed by the agent key only): https://explorer.solana.com/tx/54tviqJmK99EyrCK7tBHun5ZKq8oJoF9QiL7CwYuGsVaiFrLAzKPhiU86X2XUPYUE4ru13GgY7LjWeSgjV29nDd?cluster=devnet
+  maker received 0.4932 tokens; vault holds 9.5068
+  signers of that transaction: CeajtmuKS9nZTWj7BXf6iA2DqMFhwCPFNYh83vtx23XB
+  agent key is the only signer: true
+
+6. What the limit refuses
+  allowed now: 0 of 0.4932
+    client says: 0.000001 USDC is more than the spending limit allows now (0 of 0.4932 a day, resets 2026-12-14T06:47:10.000Z). A larger payment needs both members to approve a Squads proposal.
+  refused (another payment the same day, through the client check): 0.000001 USDC is more than the spending limit allows now (0 of 0.4932 a day, resets 2026-12-14T06:47:10.000Z). A larger payment needs both members to approve a 
+  refused (above the limit, sent straight to the program): Simulation failed.  [Program log: AnchorError occurred. Error Code: SpendingLimitExceeded. Error Number: 6026. Error Message: Spending limit exceeded. | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x178a]
+  refused (within the limit but to a wallet that isn't the maker's payout, sent straight to the program): Simulation failed.  [Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/spending_limit_use.rs:125. Error Code: InvalidDestination. Error Number: 6025. Error Message: Invalid destination. | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu]
+  refused (the agent key making a proposal): Simulation failed.  [Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_create.rs:63. Error Code: Unauthorized. Error Number: 6004. Error Message: Attempted to perform an unauthorized action. | Program SQDS4ep]
+  refused (a stranger's key using the limit): Simulation failed.  [Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/spending_limit_use.rs:100. Error Code: Unauthorized. Error Number: 6004. Error Message: Attempted to perform an unauthorized action. | Program SQDS4ep65T86]
+
+7. The double-payment check finds the payment by its memo
+  paidOnChain(daily): 54tviqJmK99EyrCK7tBHun5ZKq8oJoF9QiL7CwYuGsVaiFrLAzKPhiU86X2XUPYUE4ru13GgY7LjWeSgjV29nDd memo ok=true
+  the vault PDA's history has 3 transactions; the payment's memo field reads: [115] earnest:v1 EAR-TEST 2026-12-13 pay=10000bps sha256=846ecda53fdcf93407f6ffb040f39054f1744a0d6c4336d147fc68249ed4221e
+  a different day finds nothing: true
+
+8. A refund the limit can't make: a proposal both members approve
+  proposal 2 made, not executed (executed=false); the team's own key can't move it alone
+  refund proposal: https://explorer.solana.com/tx/48Sq679YJevkgGsiGfUTSqPx46HjpBgZ4Q5EtpQLr9oJUWkrDYd541NvJARtGZymP2UmFvgiVbDmm6GzeSyvQpN8?cluster=devnet
+  refund proposal: https://explorer.solana.com/tx/4MHAfCZoTbVdNaq27Cet6AffQ7FkarM726RPVxUjZWvUyeJMSrLpVgYEFDrY99eHDKReeSZLFFJcBxWCDBezxDaS?cluster=devnet
+  proposal 3: executed=true
+  refund proposal approved by both and executed: https://explorer.solana.com/tx/gKFQuREkjXHGE1r8z6YzRT4udNUFqUtCqixMCCXMKXEHzE5tJZW1zuCZbU3tjypfZ46rwHxWWLf34yGhNGaT495?cluster=devnet
+  refund proposal approved by both and executed: https://explorer.solana.com/tx/5K9LxcLw5Us7fzxBoKM2RudPzqeiwvJikf7UTjXqXRisKnpiWW3mnLtoy1oozSnWpRLFHcDPRymtUD5ep9BV7BrP?cluster=devnet
+  refund proposal approved by both and executed: https://explorer.solana.com/tx/YiLNkRkhxvSkrEsvUx1zJP3S8nz4a62mPUNun2ZPvJHZA2i3Kv4BDP4zd9rVU3UwDvbQRUhw6cH9t9PQBxFhFaT?cluster=devnet
+  refund proposal approved by both and executed: https://explorer.solana.com/tx/eGWG5AJGB9rFGFsZaD6hAEqxnwWDsVqNh9ee1ckdmXSsvHrmSFsTmC44HHKKqrbrBFZEXcVyUYHdvsRxXe2M561?cluster=devnet
+  vault holds 8.5068 tokens; team holds 1
+
+Signatures
+fee payer funds the agent and the team key
+  https://explorer.solana.com/tx/5je56QnNFavEogLWUmRZXeVR59TsG166PS1VUHEvfkbQFhoSpg3BFudrNve69JXBiezzB5g5f1T1VYgNgtJeHkwA?cluster=devnet
+create multisig
+  https://explorer.solana.com/tx/3HvjQsXRYwzi6WSRfvdthFNhWYRr6yHHJroNhDu57puvnSATYesa2eAjjTKih2sZdHAdJCs1wVp1cCfhFWvhhJGQ?cluster=devnet
+config transaction, proposal and team's approval
+  https://explorer.solana.com/tx/3yXkDZrwaYFuNEsSLxskVjUkqBQ533HF5n8EXEzRtNnCg98ZSMhyNJfGa74khaQcUVPNK8QHc7fCFruxr6WuBYXu?cluster=devnet
+maker's approval
+  https://explorer.solana.com/tx/219kDe14UwLD4tGQxZvBPb4HBfL49q6PZ4G9Mu3aEgUosufAttwcY2Wdb5tHLMf9JZ9DcafMmqpBQTecSCh3vCNF?cluster=devnet
+execute: spending limit added
+  https://explorer.solana.com/tx/3NPbr33qKbjDRC9EC8myqitZxDjVd9k7wJVTcaLoSVKAnx2emY7eZPgqH7XoX3nmngPnfqhwvb2g97w2JmR3CCPm?cluster=devnet
+vault token account created
+  https://explorer.solana.com/tx/4YsBJFW9Z1kYraeQZfrWvd8AK3ttVFEoSsdowEcsbxwbwLVsYuiLiEZZnB1AaLBaYpcQxB49VuaKrmbPXh7eQTMj?cluster=devnet
+vault token account
+  https://explorer.solana.com/tx/5eBuoy9cdtCXEPJQdM26fhpAFV5vGkwSoKQ3fihJHXwBQkYyrizwDcxETfpVLJCReGgezd6rzU5C5oxWiUgENEx4?cluster=devnet
+squadsPay (signed by the agent key only)
+  https://explorer.solana.com/tx/54tviqJmK99EyrCK7tBHun5ZKq8oJoF9QiL7CwYuGsVaiFrLAzKPhiU86X2XUPYUE4ru13GgY7LjWeSgjV29nDd?cluster=devnet
+refund proposal
+  https://explorer.solana.com/tx/48Sq679YJevkgGsiGfUTSqPx46HjpBgZ4Q5EtpQLr9oJUWkrDYd541NvJARtGZymP2UmFvgiVbDmm6GzeSyvQpN8?cluster=devnet
+refund proposal
+  https://explorer.solana.com/tx/4MHAfCZoTbVdNaq27Cet6AffQ7FkarM726RPVxUjZWvUyeJMSrLpVgYEFDrY99eHDKReeSZLFFJcBxWCDBezxDaS?cluster=devnet
+refund proposal approved by both and executed
+  https://explorer.solana.com/tx/gKFQuREkjXHGE1r8z6YzRT4udNUFqUtCqixMCCXMKXEHzE5tJZW1zuCZbU3tjypfZ46rwHxWWLf34yGhNGaT495?cluster=devnet
+refund proposal approved by both and executed
+  https://explorer.solana.com/tx/5K9LxcLw5Us7fzxBoKM2RudPzqeiwvJikf7UTjXqXRisKnpiWW3mnLtoy1oozSnWpRLFHcDPRymtUD5ep9BV7BrP?cluster=devnet
+refund proposal approved by both and executed
+  https://explorer.solana.com/tx/YiLNkRkhxvSkrEsvUx1zJP3S8nz4a62mPUNun2ZPvJHZA2i3Kv4BDP4zd9rVU3UwDvbQRUhw6cH9t9PQBxFhFaT?cluster=devnet
+refund proposal approved by both and executed
+  https://explorer.solana.com/tx/eGWG5AJGB9rFGFsZaD6hAEqxnwWDsVqNh9ee1ckdmXSsvHrmSFsTmC44HHKKqrbrBFZEXcVyUYHdvsRxXe2M561?cluster=devnet
