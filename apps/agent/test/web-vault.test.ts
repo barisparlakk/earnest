@@ -1,6 +1,6 @@
 // The site's reading of the vault's history (apps/web/lib/solana.ts). The web app has no test runner of its own.
 import { describe, expect, it } from "vitest";
-import { memoFor } from "@earnest/core";
+import { amendmentMemo, memoFor } from "@earnest/core";
 import { classify, contractShare, feePayerOf, usdc, usdcChangeOf, type TxInfo } from "../../web/lib/solana";
 
 const VAULT = "3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j";
@@ -17,6 +17,16 @@ describe("classify", () => {
   it("labels a payment the vault signed as Earnest's own", () => {
     const rows = classify([row("pay", own)], info({ pay: { signer: VAULT, change: -468_490n } }), [VAULT]);
     expect(rows[0]).toMatchObject({ kind: "daily", contractId: "EAR-0005", signer: VAULT, vaultUnits: "-468490" });
+  });
+
+  it("labels the opening terms and an amendment the vault wrote, with the amendment's version and day", () => {
+    const rows = classify(
+      [row("v2", amendmentMemo("EAR-0005", { version: 2, from: "2026-12-14" }, sha)), row("v1", `earnest:v1 EAR-0005 terms sha256=${sha}`)],
+      info({ v2: { signer: VAULT, change: 0n }, v1: { signer: VAULT, change: 0n } }), [VAULT],
+    );
+    expect(rows.find((r) => r.signature === "v1")!.detail).toBe("Terms hash written");
+    expect(rows.find((r) => r.signature === "v2")!.detail).toBe("Terms v2 hash written, in force from 2026-12-14");
+    expect(rows.every((r) => r.kind === "terms" && r.contractId === "EAR-0005")).toBe(true);
   });
 
   it("lists a stranger's memo as written by someone else, with the signer's short address, and not under the contract", () => {

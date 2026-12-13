@@ -74,7 +74,7 @@ async function signatures(vault: string, network: "devnet" | "mainnet-beta", lim
 }
 
 const PAY = /earnest:v1 (\S+) (\d{4}-\d{2}-\d{2}) pay=(\d+)bps sha256=[0-9a-f]{64}/;
-const TERMS = /earnest:v1 (\S+) terms sha256=[0-9a-f]{64}/;
+const TERMS = /earnest:v1 (\S+) terms (?:v(\d+) from=(\d{4}-\d{2}-\d{2}) )?sha256=[0-9a-f]{64}/;
 const REFUND = /earnest:v1 (\S+) refund held=(\S+)/;
 const FUND = /earnest:v1 (\S+) fund (\d+(?:\.\d+)?)usdc/;
 
@@ -127,7 +127,7 @@ export function classify(history: RpcSignature[], info: ReadonlyMap<string, TxIn
       paid.add(key);
       rows.push({ ...base, kind: again ? "release" : "daily", contractId: pay[1], detail: again ? `${pay[2]}, topped up to ${Number(pay[3]) / 100}% of the day` : `${pay[2]}, ${Number(pay[3]) / 100}% of the day` });
     }
-    else if (terms) rows.push({ ...base, kind: "terms", contractId: terms[1], detail: "Terms hash written" });
+    else if (terms) rows.push({ ...base, kind: "terms", contractId: terms[1], detail: terms[2] ? `Terms v${terms[2]} hash written, in force from ${terms[3]}` : "Terms hash written" });
     else if (refund) rows.push({ ...base, kind: "refund", contractId: refund[1], detail: `Held share returned (${refund[2]})` });
     else if (delta === undefined) rows.push({ ...base, kind: "nomemo", contractId: null, detail: `${memo ? "A memo that is not Earnest's" : "No memo"}; which way the USDC went couldn't be read` });
     else if (delta > 0n) rows.push({ ...base, kind: "deposit", contractId: null, detail: `${usdc(delta)} USDC received${memo ? ", with a memo that is not Earnest's" : ""}` });

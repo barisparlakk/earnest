@@ -24,6 +24,21 @@ export interface PoolKpi {
   minMakerLiquidityUsd: number;
 }
 
+/** A new version of a contract's venue limits from one day on. Venues stay the same; only their limits change. */
+export interface TermsAmendment {
+  /** 2 for the first amendment: version 1 is the terms the contract opened with. */
+  version: number;
+  /** First day judged under this version. */
+  from: Day;
+  /** Why the limits changed, in a sentence. */
+  reason: string;
+  venues: { cex: CexVenueKpi[]; pools: PoolKpi[] };
+  /** When the amendment was written. */
+  at: Iso;
+  /** The transaction whose memo carries this version's terms hash. */
+  tx?: string;
+}
+
 export interface Contract {
   id: string; // EAR-0001
   label: string;
@@ -36,6 +51,12 @@ export interface Contract {
    * on aren't read, judged or paid; earlier days keep their record and are still settled. Not part of the terms.
    */
   retired?: { from: Day; reason: string };
+  /**
+   * Later versions of the venue limits, each in force from the start of its `from` day (UTC). Days before keep the
+   * limits they were judged by. On a contract whose terms are on chain, an amendment counts only once its own hash is
+   * on chain too (`tx`). Not part of the terms hash of the version before it.
+   */
+  amendments?: TermsAmendment[];
   createdAt: Iso;
   token: { symbol: string; name: string; mint: string; coingeckoId?: string; decimals?: number; imageUrl?: string };
   team: { name: string; founderName: string; refundWallet?: string; founderWallet?: string };

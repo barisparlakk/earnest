@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
-import { base58Decode, buildLedger, canonicalJson, contractTerms, dailyFeeUsd, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent, type Settlement } from "@earnest/core";
+import { amendmentMemo, amendmentSha256, base58Decode, buildLedger, canonicalJson, contractTerms, draftAmendment, parseLimitChanges, termsOn, dailyFeeUsd, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent, type Settlement } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeReading, takeSample } from "./recorder";
@@ -258,6 +258,34 @@ async function main() {
         const sig = await writeMemo(c, `earnest:v1 ${c.id} terms sha256=${h}`);
         await store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
+      } else if (sub === "amend") {
+        // New venue limits from a later day on. The day's terms hash goes on chain first; only then does the record
+        // carry the amendment, so the limits a day was judged by are always ones the chain shows.
+        const flag = (n: string) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : undefined; };
+        const id = rest[0], from = flag("--from"), set = flag("--set"), why = flag("--reason");
+        if (!id || id.startsWith("--") || !from || !set || !why) throw new Error('Usage: pnpm earnest escrow amend <id> --from <day> --set "gdax:spread=0.9 gdax:depth=6000" --reason "<why>" [--confirm]');
+        const c = await pick(id);
+        if (!c.escrow.termsTx) throw new Error(`${c.id}'s terms aren't on chain yet. Change them before escrow open instead.`);
+        const now = new Date().toISOString();
+        const a = draftAmendment(c, parseLimitChanges(set), from, dayOf(now), why, now);
+        const h = await amendmentSha256(c, a);
+        const memo = amendmentMemo(c.id, a, h);
+        const old = termsOn(c, from);
+        console.log(`${c.id} terms v${a.version}, from ${a.from} (00:00 UTC). Days before keep the limits they were judged by.`);
+        for (const v of a.venues.cex) {
+          const o = old.venues.cex.find((x) => x.exchangeId === v.exchangeId)!;
+          console.log(`  ${v.exchangeName.padEnd(18)} spread under ${o.maxSpreadPct}% -> ${v.maxSpreadPct}%, ±2% depth at least $${o.minDepthUsd.toLocaleString("en-US")} -> $${v.minDepthUsd.toLocaleString("en-US")}`);
+        }
+        for (const p of a.venues.pools) {
+          const o = old.venues.pools.find((x) => x.address === p.address)!;
+          console.log(`  ${(p.name ?? p.dex).padEnd(18)} maker liquidity at least $${o.minMakerLiquidityUsd.toLocaleString("en-US")} -> $${p.minMakerLiquidityUsd.toLocaleString("en-US")}`);
+        }
+        console.log(`  reason: ${a.reason}`);
+        console.log(`  memo:   ${memo}`);
+        if (!rest.includes("--confirm")) { console.log("Run again with --confirm to write this memo on chain (a devnet fee only; no USDC moves) and save the amendment."); return; }
+        const sig = await writeMemo(c, memo);
+        await store.saveContract({ ...c, amendments: [...(c.amendments ?? []), { ...a, tx: sig }] });
+        console.log(`Terms v${a.version} written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else if (sub === "refund") {
         if (isSquads(await pick(rest.find((x) => !x.startsWith("--"))))) throw new Error("This contract's money is in a Squads multisig. Use: pnpm earnest escrow squads-refund <id> --confirm --team-key <file> [--maker-key <file>]");
         // At the end of the term, what this contract held back goes back to its team. The vault is shared by
@@ -381,6 +409,9 @@ async function main() {
   pnpm earnest escrow fund <id> <USDC> [--confirm]   send USDC from the agent key into the contract's vault
   pnpm earnest escrow open [id] [--shared-vault]     write the contract's terms hash on chain; refuses a
                                       contract without its own Squads vault unless --shared-vault
+  pnpm earnest escrow amend <id> --from <day> --set "<venue>:spread=<pct> <venue>:depth=<USD> <pool>:pool=<USD>" --reason "<why>" [--confirm]
+                                      new limits from a later day on: writes that version's terms hash on chain,
+                                      then saves it; days before keep their limits
   pnpm earnest escrow refund [id]     after the term, send what was held back to the team
   pnpm earnest escrow squads-refund <id> --confirm --standin | --team-key <file> [--maker-key <file>]
                                       the same for Squads custody: a proposal the team and the maker approve

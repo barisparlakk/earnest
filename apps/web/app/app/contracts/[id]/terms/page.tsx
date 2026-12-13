@@ -1,8 +1,8 @@
-import { contractTerms, sha256Hex, canonicalJson, STALE_GRACE_HOURS } from "@earnest/core";
+import { amendmentSha256, amendmentsInForce, contractTerms, dayOf, sha256Hex, canonicalJson, termsOn, termsVersionOn, STALE_GRACE_HOURS, type Contract } from "@earnest/core";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { Custody } from "@/components/app/Custody";
-import { viewOr404, pct, usd } from "@/lib/data";
+import { viewOr404, fmtDay, pct, usd } from "@/lib/data";
 import { plural } from "@/lib/ledger";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 
@@ -11,8 +11,16 @@ export const dynamic = "force-dynamic";
 export default async function Terms({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const v = await viewOr404(id);
-  const c = v.contract;
-  const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
+  const opened = v.contract;
+  const termsHash = await sha256Hex(canonicalJson(contractTerms(opened)));
+  // The limits shown are the ones in force today; each amendment on chain is listed below with what it changed.
+  const today = dayOf(new Date().toISOString());
+  const c: Contract = termsOn(opened, today);
+  const current = termsVersionOn(opened, today);
+  const amendments = await Promise.all(amendmentsInForce(opened).map(async (a, i, all) => ({
+    a, hash: await amendmentSha256(opened, a), before: i === 0 ? opened.venues : all[i - 1].venues,
+  })));
+  const txUrl = (sig: string) => `https://explorer.solana.com/tx/${sig}${opened.escrow.network === "devnet" ? "?cluster=devnet" : ""}`;
   // The contract records only that it is a stand-in, not how its terms were set. How they were set follows from its
   // shape: a stand-in with no pool was set from exchange books (apps/agent/src/standin.ts, createBookStandin), one with a
   // pool from that pool and the wallet that held most of it.
@@ -31,6 +39,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
           <section style={{ display: "flex", flexDirection: "column", gap: 28 }}>
             {c.venues.cex.length > 0 && <div>
               <h2 className="h3" style={{ marginBottom: 12 }}>Order books</h2>
+              {current && <p className="small" style={{ margin: "0 0 10px" }}>Version {current.version}, in force from {fmtDay(current.from, { day: "numeric", month: "long" })}. Earlier days were judged by the limits listed under Amendments.</p>}
               <table className="plain"><thead><tr><th>Exchange</th><th>Max spread</th><th>Min depth within ±2%</th></tr></thead>
                 <tbody>{c.venues.cex.map((x) => <tr key={x.exchangeId}><td>{x.exchangeName}{x.target ? `, ${c.token.symbol}/${x.target}` : ""}</td><td className="num">{x.maxSpreadPct}%</td><td className="num">{usd(x.minDepthUsd, 0)} each side</td></tr>)}</tbody>
               </table>
@@ -46,7 +55,32 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
               {c.maker.wallets.map((w) => <div key={w} className="code" style={{ padding: "6px 0", borderTop: "1px solid var(--rule)" }}>{w}</div>)}
               {c.maker.wallets.length === 0 && <p className="small" style={{ margin: 0 }}>None. This contract is judged on whole order books, which no public source splits by firm, so there are no wallets to follow.</p>}
             </div>
-            {setBy && <p className="small" style={{ margin: 0 }}>{setBy}</p>}
+            {setBy && <p className="small" style={{ margin: 0 }}>{setBy}{amendments.length ? " The amendments below changed them later." : ""}</p>}
+            {amendments.length > 0 && <div>
+              <h2 className="h3" style={{ marginBottom: 12 }}>Amendments</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {amendments.map(({ a, hash, before }) => (
+                  <div key={a.version} style={{ borderTop: "1px solid var(--rule)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span><b>Version {a.version}</b>, from {fmtDay(a.from, { day: "numeric", month: "long" })} (00:00 UTC). Days before keep the limits they were judged by.</span>
+                    <span className="small">{a.reason}</span>
+                    {a.venues.cex.map((x) => {
+                      const o = before.cex.find((y) => y.exchangeId === x.exchangeId);
+                      const parts = [
+                        o && o.maxSpreadPct !== x.maxSpreadPct ? `spread limit ${o.maxSpreadPct}% to ${x.maxSpreadPct}%` : "",
+                        o && o.minDepthUsd !== x.minDepthUsd ? `depth ${usd(o.minDepthUsd, 0)} to ${usd(x.minDepthUsd, 0)}` : "",
+                      ].filter(Boolean);
+                      return parts.length ? <span key={x.exchangeId} className="small">{x.exchangeName}: {parts.join(", ")}</span> : null;
+                    })}
+                    {a.venues.pools.map((x) => {
+                      const o = before.pools.find((y) => y.address === x.address);
+                      return o && o.minMakerLiquidityUsd !== x.minMakerLiquidityUsd ? <span key={x.address} className="small">{x.name ?? x.dex}: maker liquidity {usd(o.minMakerLiquidityUsd, 0)} to {usd(x.minMakerLiquidityUsd, 0)}</span> : null;
+                    })}
+                    <span className="code" style={{ fontSize: 12, wordBreak: "break-all" }}>{hash}</span>
+                    {a.tx && <span className="small"><a className="link" href={txUrl(a.tx)} target="_blank" rel="noreferrer">Its terms hash on chain</a>; a day judged under it carries this hash in its evidence.</span>}
+                  </div>
+                ))}
+              </div>
+            </div>}
           </section>
           <section style={{ display: "flex", flexDirection: "column", gap: 28 }}>
             <div>
@@ -74,12 +108,12 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
               </dl>
             </div>
             <div className="specimen" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span className="small">sha256 of these terms, written on chain when the contract opened</span>
+              <span className="small">sha256 of {amendments.length ? "the terms it opened with (version 1)" : "these terms"}, written on chain when the contract opened</span>
               <span className="code">{termsHash}</span>
               {c.escrow.termsTx && (
                 <span className="small">
                   Written on chain when the contract opened:{" "}
-                  <a className="link" href={`https://explorer.solana.com/tx/${c.escrow.termsTx}${c.escrow.network === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">view the transaction</a>
+                  <a className="link" href={txUrl(c.escrow.termsTx)} target="_blank" rel="noreferrer">view the transaction</a>
                 </span>
               )}
             </div>
