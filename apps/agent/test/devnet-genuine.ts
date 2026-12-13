@@ -28,13 +28,13 @@ console.log(`vault ${VAULT.toBase58()}: ${history.length} signatures`);
 for (const [id, { day, signature }] of Object.entries(PAID)) {
   const row = history.find((h) => h.signature === signature);
   if (!row?.memo) { check(false, `${id}: payment ${signature} is not in the vault's history`); continue; }
+  // The maker's payout wallet comes from the contract's public payouts page ("Pays to"), not from the transaction being judged.
+  const page = await (await fetch(`https://earnest-rust.vercel.app/app/contracts/${id}/payouts`)).text();
+  const payout = page.match(/Pays to<\/dt><dd[^>]*>([1-9A-HJ-NP-Za-km-z]{32,44})</)?.[1];
+  if (!payout) { check(false, `${id}: couldn't read the payout wallet from the site`); continue; }
   const tx = await conn.getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
-  // The payout wallet is the owner of the token account that gained USDC in the real payment.
-  const post = tx!.meta!.postTokenBalances!, pre = tx!.meta!.preTokenBalances!;
-  const gained = post.find((b) => b.mint === DEVNET_USDC && b.owner !== VAULT.toBase58() && BigInt(b.uiTokenAmount.amount) > BigInt(pre.find((p) => p.accountIndex === b.accountIndex)?.uiTokenAmount.amount ?? "0"))!;
-  const payout = gained.owner!;
   const c = sampleContract({ id, escrow: { ...sampleContract().escrow, usdcMint: DEVNET_USDC, vault: VAULT.toBase58() }, maker: { ...sampleContract().maker, payoutWallet: payout } });
-  const rules = rulesFor(c, payout, VAULT);
+  const rules = rulesFor(c, c.maker.payoutWallet, VAULT);
   const memo = row.memo.replace(/^\[\d+\] /, "");
   const found = await genuineHistory(conn, history, memo, "daily", rules);
   check(found.some((t) => t.signature === signature), `${id} ${day}: the real payment ${signature.slice(0, 12)}… is recognised (payout ${payout.slice(0, 8)}…)`);
