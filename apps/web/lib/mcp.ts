@@ -3,7 +3,7 @@
  * Nothing here writes to a store, sends a transaction or starts the agent. Every number comes from the same
  * ledger the site's statement pages are built from, so an agent's answer matches what a person sees there.
  */
-import { sampleContract, sha256Hex, type DayStatus } from "@earnest/core";
+import { CATEGORY_MEANING, dayBrief as briefOf, explanationFields, makerMessage, readExplanation, sampleContract, sha256Hex, type DayStatus } from "@earnest/core";
 import { getView, liveContracts, type DayView, type View } from "./data";
 import { agentRuns, AGENT_RUNS_URL } from "./runs";
 import { rpcUrl } from "./solana";
@@ -332,5 +332,44 @@ export async function agentStatus(contractId?: string): Promise<ToolResult> {
         workflow: AGENT_RUNS_URL,
       },
     source: views.every(isSample) ? SAMPLE_SOURCE : SOURCE,
+  });
+}
+
+/** day_brief: the day in a few sentences, Earnest's own wording of the statement. */
+export async function dayBrief(origin: string, contractId: string, day: string): Promise<ToolResult> {
+  const found = await dayOf(contractId, day);
+  if ("error" in found) return found.error;
+  const { v, d } = found;
+  const b = briefOf(v.contract, d.judgment);
+  return ok({
+    contract: v.contract.id, day, status: d.judgment.status,
+    headline: b.headline, points: b.points, next: b.next ?? null,
+    statement: `${origin}/app/contracts/${v.contract.id}/${day}`,
+    source: sourceOf(v),
+    ...(isSample(v) ? { note: SAMPLE_NOTE } : {}),
+  });
+}
+
+/**
+ * read_explanation: reads a maker's explanation, in their words, into the fields Earnest checks, and returns the exact text
+ * the maker's wallet signs to put it on the day. Records nothing: the signed explanation is sent to the site's own page.
+ */
+export async function readMakerExplanation(origin: string, contractId: string, day: string, statement: string): Promise<ToolResult> {
+  const found = await dayOf(contractId, day);
+  if ("error" in found) return found.error;
+  const { v, d } = found;
+  if (!statement.trim()) return fail("Write the maker's explanation in statement.");
+  const r = readExplanation(statement, d.judgment.breaches);
+  const breach = d.judgment.breaches.find((b) => b.id === r.breachId);
+  const fields = explanationFields({ category: r.category, fromHour: r.fromHour, toHour: r.toHour, statement }, breach);
+  const at = new Date().toISOString();
+  return ok({
+    contract: v.contract.id, day,
+    reading: { ...fields, meaning: CATEGORY_MEANING[fields.category], matched: r.matched },
+    breaches: d.judgment.breaches.map((b) => ({ id: b.id, term: b.component, venue: b.venueName, from: b.fromHour, to: b.toHour, hours: b.hours })),
+    toSign: { message: makerMessage({ contractId: v.contract.id, day, ...fields, at }), at, signers: isSample(v) ? "any wallet, on the sample" : [...new Set([...v.contract.maker.wallets, v.contract.maker.payoutWallet].filter(Boolean))] },
+    note: "Nothing is recorded. The maker checks these fields, signs the message with a wallet on record within ten minutes of at, and submits it on the day's page, where Earnest checks the reason against its readings.",
+    page: `${origin}/app/contracts/${v.contract.id}/${day}`,
+    source: sourceOf(v),
   });
 }

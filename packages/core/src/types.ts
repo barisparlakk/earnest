@@ -233,6 +233,10 @@ export interface MakerExplanation {
   venue?: string;
   statement: string;
   callId?: string;
+  /** Set when the maker signed the explanation with a wallet: the address, the ed25519 signature (base64) and the exact text signed. */
+  signer?: string;
+  signature?: string;
+  message?: string;
 }
 
 export type FounderChoice = "approve_hold" | "release_full" | "release_pct";

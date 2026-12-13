@@ -7,6 +7,10 @@ import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { Transcript } from "@/components/app/Transcript";
 import { FounderSign } from "@/components/app/FounderSign";
 import { RawDownload } from "@/components/app/RawDownload";
+import { DayBrief } from "@/components/app/DayBrief";
+import { MakerExplain } from "@/components/app/MakerExplain";
+import { dayBrief, hh } from "@earnest/core";
+import { aiEnabled } from "@/lib/ai";
 import { firstRowAt, fmtDay, viewOr404 } from "@/lib/data";
 import { paidFigures } from "@/lib/ledger";
 
@@ -31,6 +35,11 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
   const canSign = j.status !== "open" && (j.status === "awaiting_founder" || j.heldUsd > 0) && (v.source === "preview" || !!v.contract.team.founderWallet);
   // A day already paid on chain can only be released further, so the form needs to know what went out.
   const paid = canSign ? await paidFigures(v, d) : null;
+  // The maker explains a breach signed with one of their wallets on record (any wallet on the sample, where nothing is paid
+  // on chain). On a live contract only a day not yet paid takes one.
+  const canExplain = j.breaches.length > 0 && (v.source === "preview" || (j.status !== "settled" && (v.contract.maker.wallets.length > 0 || !!v.contract.maker.payoutWallet)));
+  const makerWallets = v.source === "preview" ? undefined : [...new Set([...v.contract.maker.wallets, v.contract.maker.payoutWallet].filter(Boolean))];
+  const label = { depth: "±2% depth", spread: "Spread", pool: "Pool liquidity" } as const;
   return (
     <>
       <AppHeader contractId={v.contract.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="statements" />
@@ -41,6 +50,7 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
             {next && <Link className="link" style={{ display: "inline-flex", alignItems: "center", minHeight: 44 }} href={`${base}/${next.judgment.day}`}>{fmtDay(next.judgment.day, { day: "numeric", month: "short" })}</Link>}
           </nav>
         </ContractTitle>
+        <DayBrief contractId={v.contract.id} day={day} initial={dayBrief(v.contract, j)} ai={aiEnabled()} />
         <Statement c={v.contract} d={d} />
         {rawFrom && <div style={{ marginTop: 20 }}><RawDownload contractId={v.contract.id} day={day} keptFrom={rawLate} /></div>}
         {canSign && (
@@ -48,6 +58,12 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
             contractId={v.contract.id} day={day} dayLabel={fmtDay(day, { day: "numeric", month: "long" })}
             payUsd={j.payUsd} heldUsd={j.heldUsd} feeUsd={j.dailyFeeUsd} paid={paid ? { usd: paid.paidUsd, pendingUsd: paid.pendingUsd } : undefined}
             founderWallet={v.source === "preview" ? undefined : v.contract.team.founderWallet} founderName={v.contract.team.founderName}
+          />
+        )}
+        {canExplain && (
+          <MakerExplain
+            contractId={v.contract.id} day={day} dayLabel={fmtDay(day, { day: "numeric", month: "long" })} makerName={v.contract.maker.name} makerWallets={makerWallets}
+            breaches={[...j.breaches].sort((a, b) => b.hours - a.hours).map((b) => ({ id: b.id, component: b.component, venue: b.venue, fromHour: b.fromHour, toHour: b.toHour, label: `${label[b.component]} on ${b.venueName}, ${hh(b.fromHour)} to ${b.toHour === 23 ? "24:00" : hh(b.toHour + 1)} UTC` }))}
           />
         )}
         <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 8 }} />
