@@ -15,8 +15,10 @@ function Swatch({ s }: { s: "met" | "missed" | "excused" | "nodata" }) {
 export function Overview({ v }: { v: View }) {
   const c = v.contract;
   const today = v.days[v.days.length - 1];
-  // A retired contract has no open day: its last day is shown as the last one, not as today.
-  const live = today?.judgment.status === "open";
+  // A retired contract has no open day: its last day is shown as the last one, not as today. The sample's data
+  // stops at 15:40 UTC on its last day, which stays open but isn't today either.
+  const sample = v.source === "preview";
+  const live = today?.judgment.status === "open" && !sample;
   const closed = v.days.filter((d) => d.judgment.status !== "open");
   const waiting = v.days.filter((d) => d.judgment.status === "awaiting_founder");
   const base = `/app/contracts/${c.id}`;
@@ -41,7 +43,9 @@ export function Overview({ v }: { v: View }) {
           {[
             { k: paidWord, v: usd(v.totals.paidUsd), sub: `${v.totals.settledDays} days settled` },
             { k: "Held in escrow", v: usd(v.totals.heldUsd), sub: "Founder can still release it", stamp: v.totals.heldUsd > 0 },
-            live || !c.retired
+            sample
+              ? { k: "Earned on its last day", v: usd(v.totals.earnedOpenUsd), sub: today ? `of ${usd(today.judgment.dailyFeeUsd)}, up to 15:40 UTC where the data ends` : "" }
+              : live || !c.retired
               ? { k: "Earned today so far", v: usd(v.totals.earnedOpenUsd), sub: today ? `of ${usd(today.judgment.dailyFeeUsd)}, at the rate so far` : "" }
               : { k: "Retired", v: fmtDay(c.retired.from, { day: "numeric", month: "short" }), sub: "No readings or pay after this" },
             { k: "Readings", v: v.readings.toLocaleString("en-US"), sub: v.lastReadingAt ? `Last at ${fmtTime(v.lastReadingAt)}` : "Waiting for the first one" },
@@ -58,12 +62,12 @@ export function Overview({ v }: { v: View }) {
         {today && (
           <section style={{ marginTop: 56 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 16, flexWrap: "wrap", marginBottom: 22 }}>
-              <h2 className="h3" style={{ fontSize: 26, fontWeight: 420 }}>{live ? "Today" : "Last day"}, {fmtDay(today.judgment.day, { day: "numeric", month: "long" })}</h2>
+              <h2 className="h3" style={{ fontSize: 26, fontWeight: 420 }}>{live ? "Today" : sample ? "Last day of the sample" : "Last day"}, {fmtDay(today.judgment.day, { day: "numeric", month: "long" })}</h2>
               <Link className="link small" href={`${base}/${today.judgment.day}`}>{live ? <>Open today&rsquo;s statement</> : "Open its statement"}</Link>
             </div>
             <div className="cert"><div className="cert-in today-panel">
               <div className="today-seal">
-                <Seal hours={sealHours(today.judgment.cells)} hash={today.sha256} size={280} animate label={`Today's seal so far: ${pct(today.judgment.score)} earned`} />
+                <Seal hours={sealHours(today.judgment.cells)} hash={today.sha256} size={280} animate label={`${live ? "Today's seal so far" : "Seal"}: ${pct(today.judgment.score)} earned`} />
                 <div className="seal-center"><span className="seal-disc"><span className="figure" style={{ fontSize: 24 }}>{pct(today.judgment.score)}</span></span></div>
               </div>
               <div style={{ minWidth: 0 }}><LedgerGrid rows={ledgerRows(c, today.judgment)} /></div>
