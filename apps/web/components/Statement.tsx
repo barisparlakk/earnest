@@ -20,7 +20,7 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
   const sent = !!d.signature;
   const memoLabel = sent ? "Memo written with the payment"
     : d.settlement?.status === "dry_run" ? "Memo for this day (sample contract, never sent)"
-    : j.status === "open" ? "Memo, if the day closed now"
+    : j.status === "open" ? (j.source === "preview" ? "Memo, if the day closed where the sample ends" : "Memo, if the day closed now")
     : "Memo that will go with the payment";
   return (
     <article className="cert">
@@ -32,7 +32,7 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
               {c.team.name} retains {c.maker.name} for {c.token.symbol}.{sampleLabel && j.source === "preview" ? " Sample contract with preview data." : ""}
             </div>
           </div>
-          <span className="small condensed">{d.settlement?.status === "dry_run" ? "Settled as a dry run, nothing sent" : STATUS_WORD[j.status]}, {j.sampleCount} readings, all times UTC</span>
+          <span className="small condensed">{d.settlement?.status === "dry_run" ? "Settled as a dry run, nothing sent" : j.source === "preview" && j.status === "open" ? "Left open where the sample data ends, 15:40 UTC" : STATUS_WORD[j.status]}, {j.sampleCount} readings, all times UTC</span>
         </div>
         <div className="cert-grid">
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>

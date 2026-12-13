@@ -287,14 +287,14 @@ export default async function Home() {
         <section className="wrap section">
           <div className="section-head">
             <h2 className="h2">Five days on the sample contract.</h2>
-            <p className="lede">{usd(totalPaid)} paid and {usd(totalHeld)} held across {settled.length} closed days. Today is still open.</p>
+            <p className="lede">{usd(totalPaid)} paid and {usd(totalHeld)} held across {settled.length} closed days. The sample data ends at 15:40 UTC on {fmtDay(pv.days[pv.days.length - 1].judgment.day, { day: "numeric", month: "long" })}, so that day stays open.</p>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 24 }}>
             {pv.days.map((d) => (
               <Link key={d.judgment.day} href={`/app/contracts/${c.id}/${d.judgment.day}`} style={{ textDecoration: "none", display: "flex", flexDirection: "column", gap: 10 }}>
                 <Seal hours={sealHours(d.judgment.cells)} hash={d.sha256} size={200} reveal={false} label={`Seal for ${fmtDay(d.judgment.day)}`} />
                 <span style={{ fontWeight: 540 }}>{fmtDay(d.judgment.day, { day: "numeric", month: "long" })}</span>
-                <span className="small num">{d.judgment.status === "open" ? "Open, still measuring" : `${pct(d.judgment.score)} earned, ${usd(d.judgment.payUsd)} paid`}</span>
+                <span className="small num">{d.judgment.status === "open" ? "Left open where the sample ends" : `${pct(d.judgment.score)} earned, ${usd(d.judgment.payUsd)} paid`}</span>
               </Link>
             ))}
           </div>
