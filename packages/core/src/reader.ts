@@ -3,8 +3,8 @@
  * about, the reason in the contract's terms and the hours it covers. It only fills in a form the maker then reads,
  * changes and signs. It never decides pay: the judge checks the signed explanation against the data.
  *
- * This is the keyword reader. The web app may ask Claude first and falls back to this when Claude isn't set up,
- * refuses or answers with something that doesn't fit the day.
+ * This is the keyword reader. The web app may ask a language model first and falls back to this when no model is set
+ * up, the call fails or the answer doesn't fit the day.
  */
 import type { Breach, ExplanationCategory } from "./types";
 
@@ -19,7 +19,7 @@ export interface ExplanationReading {
   venue?: string;
   /** Words in the statement the reading rests on, so the maker can see why. */
   matched: string[];
-  source: "keywords" | "claude";
+  source: "keywords" | "ai";
 }
 
 /** What each reason means in a contract, as the maker sees it on the form and as the model is told. */

@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import type { DayBrief as Brief } from "@earnest/core";
 
 /**
- * The day in a few sentences, at the top of its statement. It opens with Earnest's own wording and, where Claude is set
- * up, swaps in Claude's once it arrives. Claude's wording is kept only when every figure in it is one the statement holds.
+ * The day in a few sentences, at the top of its statement. It opens with Earnest's own wording and, where a language
+ * model is set up, swaps in the model's once it arrives. The model's wording is kept only when every figure in it is one the statement holds.
  */
 export function DayBrief({ contractId, day, initial, ai }: { contractId: string; day: string; initial: Brief; ai: boolean }) {
   const [b, setB] = useState(initial);
@@ -25,7 +25,7 @@ export function DayBrief({ contractId, day, initial, ai }: { contractId: string;
         </ul>
       )}
       {b.next && <p className="small" style={{ fontSize: 15, margin: "10px 0 0", color: "var(--ink)" }}>Next: {b.next}</p>}
-      <p className="small" style={{ margin: "8px 0 0", fontSize: 13 }}>{b.source === "claude" ? "Worded by Claude from the statement below, figures checked against it." : "Earnest's summary of the statement below."}</p>
+      <p className="small" style={{ margin: "8px 0 0", fontSize: 13 }}>{b.source === "ai" ? "Worded by AI from the statement below, figures checked against it." : "Earnest's summary of the statement below."}</p>
     </section>
   );
 }

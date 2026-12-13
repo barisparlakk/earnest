@@ -47,11 +47,11 @@ describe("hoursIn", () => {
 describe("fitReading", () => {
   const fallback = readExplanation("Gate was down 10:00-14:00 UTC", breaches);
   it("keeps a reading that fits the day", () => {
-    expect(fitReading({ category: "maintenance", breachId: "pool", fromHour: 2, toHour: 3, source: "claude" }, breaches, fallback))
-      .toMatchObject({ category: "maintenance", breachId: "pool", fromHour: 2, toHour: 3, venue: undefined, source: "claude" });
+    expect(fitReading({ category: "maintenance", breachId: "pool", fromHour: 2, toHour: 3, source: "ai" }, breaches, fallback))
+      .toMatchObject({ category: "maintenance", breachId: "pool", fromHour: 2, toHour: 3, venue: undefined, source: "ai" });
   });
   it("replaces what doesn't: an unknown reason, a breach that isn't there, hours out of range, hours backwards", () => {
-    const r = fitReading({ category: "aliens" as never, breachId: "nope", fromHour: 30, toHour: 5, source: "claude" }, breaches, fallback);
+    const r = fitReading({ category: "aliens" as never, breachId: "nope", fromHour: 30, toHour: 5, source: "ai" }, breaches, fallback);
     expect(r).toMatchObject({ category: "exchange_outage", breachId: "gate-depth", fromHour: 5, toHour: 10, venue: "gate" });
   });
 });

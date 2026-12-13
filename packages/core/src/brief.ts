@@ -1,7 +1,7 @@
 /**
  * A day in a few plain sentences: what the maker earned, what went wrong, what was explained and what is waiting
- * on whom. Built from the judgment alone, so it says nothing the statement doesn't. The web app can ask Claude to
- * word it better, and keeps Claude's wording only when every amount and percentage in it is one the facts hold.
+ * on whom. Built from the judgment alone, so it says nothing the statement doesn't. The web app can ask a language
+ * model to word it better, and keeps the model's wording only when every amount and percentage in it is one the facts hold.
  */
 import { hh } from "./judge";
 import type { Component, Contract, DayJudgment } from "./types";
@@ -11,7 +11,7 @@ export interface DayBrief {
   points: string[];
   /** Who has to do what next, when someone does. */
   next?: string;
-  source: "plain" | "claude";
+  source: "plain" | "ai";
 }
 
 const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
