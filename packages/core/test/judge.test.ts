@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLedger, canonicalJson, dailyFeeUsd, judgeDay, parseMemo, sampleContract, sha256Hex, type Sample, type WalletTrade } from "../src/index";
+import { buildLedger, canonicalJson, dailyFeeUsd, judgeDay, parseMemo, sampleContract, sha256Hex, type MakerExplanation, type Sample, type WalletTrade } from "../src/index";
 
 const c = sampleContract({ sample: false, id: "EAR-T" });
 const DAY = "2026-12-09";
@@ -120,6 +120,57 @@ describe("judgeDay", () => {
     const j = judge(samples, { explanations: [ex] });
     expect(j.findings.some((f) => f.kind === "explanation_rejected")).toBe(true);
     expect(j.score).toBe(judge(samples).score);
+  });
+});
+
+describe("maker explanations reach only the breach, hour by hour", () => {
+  const ex = (over: Partial<MakerExplanation>): MakerExplanation => ({ id: "ex", contractId: c.id, day: DAY, at: NOW, category: "exchange_outage", breachId: "", fromHour: 0, toHour: 23, statement: "It wasn't us.", ...over });
+  const said = (j: ReturnType<typeof judge>) => j.findings.find((f) => f.kind.startsWith("explanation_"))!;
+  const row = (j: ReturnType<typeof judge>, component: string, venue: string, from: number, to: number) =>
+    Object.fromEntries(j.cells.filter((x) => x.component === component && x.venue === venue && x.hour >= from && x.hour <= to).map((x) => [x.hour, x.status]));
+
+  it("doesn't let one stale Gate reading excuse a pool pulled for 15 hours", () => {
+    // The pool position sits at $50,000 against $150,000 from 05:00 to 20:00; Gate's ticker was stale once, at 10:27.
+    const samples = day((h, m) => ({ ...(h >= 5 && h <= 19 ? { pool: 50_000 } : {}), ...(h === 10 && m === 27 ? { gateStale: true } : {}) }));
+    const plain = judge(samples);
+    expect(plain.breaches).toMatchObject([{ component: "pool", fromHour: 5, toHour: 19 }]);
+    for (const breachId of [plain.breaches[0].id, ""]) {
+      const j = judge(samples, { explanations: [ex({ breachId, statement: "Gate was down." })] });
+      expect(said(j).kind).toBe("explanation_rejected");
+      expect(said(j).detail).toContain("doesn't move liquidity in an onchain pool");
+      expect(j.score).toBe(plain.score);
+    }
+  });
+
+  it("excuses only the hours the exchange looked down in at least half the readings", () => {
+    // Gate depth is short 14:00–18:00. Two of three readings are stale at 15:00, one of three at 16:00.
+    const samples = day((h, m) => (h >= 14 && h <= 17 ? { gateDepth: 5000, gateStale: (h === 15 && m < 40) || (h === 16 && m === 7) } : {}));
+    expect(judge(samples).breaches).toMatchObject([{ venue: "gate", fromHour: 14, toHour: 17 }]);
+    const j = judge(samples, { explanations: [ex({ venue: "gate", fromHour: 14, toHour: 17, statement: "Gate was down." })] });
+    expect(said(j)).toMatchObject({ kind: "explanation_accepted", hours: [14, 15, 16, 17], evidence: { excusedHours: [15] } });
+    expect(said(j).detail).toContain("In 14:00–15:00, 16:00–18:00 UTC most readings were fresh");
+    expect(row(j, "depth", "gate", 14, 17)).toEqual({ 14: "missed", 15: "excused", 16: "missed", 17: "missed" });
+  });
+
+  it("clamps the hours claimed to the breach, so a whole-day claim spends only the breach's grace hours", () => {
+    // A two-hour breach at 14:00 and a lone missed hour at 20:00, which is no breach.
+    const samples = day((h) => (h === 14 || h === 15 || h === 20 ? { gateDepth: 5000 } : {}));
+    const j = judge(samples, { explanations: [ex({ category: "maintenance", venue: "gate", statement: "Rebalancing." })] });
+    expect(said(j)).toMatchObject({ kind: "explanation_accepted", hours: [14, 15] });
+    expect(j.graceHoursUsed).toBe(2);
+    expect(row(j, "depth", "gate", 14, 20)).toMatchObject({ 14: "excused", 15: "excused", 20: "missed" });
+  });
+
+  it("keeps to the breach it was given for, and excuses nothing outside its hours", () => {
+    const samples = day((h) => ([14, 15, 18, 19].includes(h) ? { gateDepth: 5000 } : {}));
+    const [first, second] = judge(samples).breaches;
+    expect([first.fromHour, second.fromHour]).toEqual([14, 18]);
+    const j = judge(samples, { explanations: [ex({ category: "maintenance", breachId: first.id, venue: "gate", statement: "Rebalancing." })] });
+    expect(row(j, "depth", "gate", 14, 19)).toMatchObject({ 14: "excused", 15: "excused", 18: "missed", 19: "missed" });
+    const outside = judge(samples, { explanations: [ex({ category: "maintenance", breachId: first.id, venue: "gate", fromHour: 16, toHour: 17, statement: "Rebalancing." })] });
+    expect(said(outside).kind).toBe("explanation_rejected");
+    expect(said(outside).detail).toContain("It names no hour of the breach (14:00–16:00 UTC)");
+    expect(outside.graceHoursUsed).toBe(0);
   });
 });
 

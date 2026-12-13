@@ -125,7 +125,7 @@ export default async function Docs() {
               <h3 className="h3">Breaches</h3>
               <p>Two or more missed hours in a row on the same term and venue make a breach. The day&rsquo;s Calls page then offers a voice call with the maker, started from the browser.</p>
               <h3 className="h3">Maker explanations</h3>
-              <p>An explanation is checked against the data before it changes anything. An outage claim needs stale or missing readings in that window. A market claim needs SOL, BTC or the token itself down at least half the crash limit. A maintenance claim needs grace hours left this month. Anything else is recorded for the founder.</p>
+              <p>An explanation is checked against the data before it changes anything. It reaches only the hours of the breach it was given for, and each of those hours is excused on its own readings. An outage claim excuses an exchange hour when that exchange&rsquo;s ticker was stale or missing in at least half of the hour&rsquo;s readings; it never excuses a pool shortfall. A market claim excuses the hours SOL or BTC fell at least half the crash limit; the token&rsquo;s own fall of that size excuses a depth or pool hour only when the reading was no further short than the fall. A maintenance claim needs grace hours left this month. Anything else is recorded for the founder.</p>
               <h3 className="h3">Loaned tokens</h3>
               <p>If the maker&rsquo;s wallets sell more of the token, net, than the daily allowance, the day&rsquo;s score is zero and the founder decides.</p>
               <h3 className="h3">Score and pay</h3>

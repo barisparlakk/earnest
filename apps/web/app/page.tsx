@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import type { Contract } from "@earnest/core";
 import { Seal } from "@/components/Seal";
 import { Microprint } from "@/components/Microprint";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -7,24 +9,60 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { LedgerGrid } from "@/components/LedgerGrid";
 import { Statement } from "@/components/Statement";
 import { LiveNow } from "@/components/LiveNow";
-import { getPreview, sealHours, fmtDay, pct, usd } from "@/lib/data";
+import { getPreview, getView, sealHours, fmtDay, pct, usd, type DayView } from "@/lib/data";
 import { ledgerRows, plural } from "@/lib/ledger";
 
 /** Revalidated every minute; the live section reads the store on the server and is left out when there is none. */
 export const revalidate = 60;
 
+/** The day the page opens with: the first live day paid on Solana. */
+const LIVE_DAY = { id: "EAR-0005", day: "2026-12-12" };
+
+/** That day as paid, or null where the store doesn't have it (a local copy, the CI build): the sample opens the page there. */
+async function liveDay(): Promise<{ c: Contract; d: DayView } | null> {
+  try {
+    const v = await getView(LIVE_DAY.id);
+    const d = v?.source === "live" ? v.days.find((x) => x.judgment.day === LIVE_DAY.day && x.judgment.status === "settled" && x.signature) : undefined;
+    return v && d ? { c: v.contract, d } : null;
+  } catch (e) {
+    unstable_rethrow(e);
+    return null;
+  }
+}
+
+/** Missed hours as runs: "23:00" or "13:00–19:00". */
+function missedWords(d: DayView): string | null {
+  const h = [...new Set(d.judgment.cells.filter((x) => x.status === "missed").map((x) => x.hour))].sort((a, b) => a - b);
+  if (!h.length) return null;
+  const at = (n: number) => `${String(n % 24).padStart(2, "0")}:00`;
+  const runs: string[] = [];
+  for (let i = 0; i < h.length; i++) {
+    let k = i;
+    while (k + 1 < h.length && h[k + 1] === h[k] + 1) k++;
+    runs.push(k === i ? at(h[i]) : `${at(h[i])}–${at(h[k] + 1)}`);
+    i = k;
+  }
+  return runs.join(", ");
+}
+
 export default async function Home() {
-  const pv = await getPreview();
+  const [pv, live] = await Promise.all([getPreview(), liveDay()]);
   const c = pv.contract;
   const settled = pv.days.filter((d) => d.judgment.status !== "open");
   const feature = pv.days.find((d) => d.judgment.day === "2026-12-11")!;
+  // What opens the page: the live paid day when there is one, else the sample's 11 December.
+  const hc = live?.c ?? c;
+  const hd = live?.d ?? feature;
+  const hj = hd.judgment;
+  const missed = missedWords(hd);
+  const txUrl = live?.d.signature ? `https://explorer.solana.com/tx/${live.d.signature}${hc.escrow.network === "devnet" ? "?cluster=devnet" : ""}` : null;
+  const venues = [...hc.venues.cex.map((v) => v.exchangeName), ...hc.venues.pools.map((p) => p.name ?? p.dex)].join(" and ");
   const excusedDay = pv.days.find((d) => d.judgment.day === "2026-12-09")!;
   const gamingDay = pv.days.find((d) => d.judgment.day === "2026-12-10")!;
   const fj = feature.judgment;
   const makerCall = pv.calls.find((x) => x.kind === "maker")!;
   const founderCall = pv.calls.find((x) => x.kind === "founder")!;
   const rows = ledgerRows(c, fj);
-  const breaches = fj.breaches;
   const totalPaid = settled.reduce((s, d) => s + d.judgment.payUsd, 0);
   const totalHeld = settled.reduce((s, d) => s + d.judgment.heldUsd, 0);
 
@@ -44,7 +82,7 @@ export default async function Home() {
             </p>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <Link href="/app/new" className="btn btn-ink">Set up a contract</Link>
-              <Link href="#statement" className="btn btn-line">Read a daily statement</Link>
+              <Link href="#statement" className="btn btn-line">{live ? `Read the ${fmtDay(hj.day, { day: "numeric", month: "long" })} statement` : "Read a daily statement"}</Link>
             </div>
             <dl className="kv" style={{ marginTop: 8, maxWidth: 460, gridTemplateColumns: "auto 1fr" }}>
               <dt>Measured</dt><dd>Every 2 to 9 minutes, at times no one can predict</dd>
@@ -54,19 +92,31 @@ export default async function Home() {
           </div>
           <figure style={{ margin: 0, display: "flex", flexDirection: "column", gap: 18, alignItems: "center" }}>
             <div className="seal-stage" style={{ width: "100%", maxWidth: 640 }}>
-              <Seal hours={sealHours(fj.cells)} hash={feature.sha256} size={640} animate label={`Seal for ${fmtDay(fj.day)}: ${pct(fj.score)} of the day earned`} />
+              <Seal hours={sealHours(hj.cells)} hash={hd.sha256} size={640} animate label={`Seal for ${hc.id}, ${fmtDay(hj.day)}: ${pct(hj.score)} of the day earned`} />
               <div className="seal-center">
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                  <span className="small condensed" style={{ color: "var(--ink-2)" }}>{fmtDay(fj.day, { day: "numeric", month: "short" })}</span>
-                  <span className="figure" style={{ fontSize: "clamp(26px, 3.2vw, 40px)" }}>{pct(fj.score)}</span>
-                  <span className="small condensed">earned</span>
+                  <span className="small condensed" style={{ color: "var(--ink-2)" }}>{fmtDay(hj.day, { day: "numeric", month: "short" })}</span>
+                  <span className="figure" style={{ fontSize: "clamp(26px, 3.2vw, 40px)" }}>{pct(hj.score)}</span>
+                  <span className="small condensed">{live ? "paid" : "earned"}</span>
                 </div>
               </div>
             </div>
             <figcaption className="small" style={{ maxWidth: 520, textAlign: "center" }}>
-              {fmtDay(fj.day)}, sample contract. Each of the 24 sectors is one hour, read clockwise from midnight UTC. The
-              magenta break is {breaches.length ? `${String(Math.min(...breaches.map((b) => b.fromHour))).padStart(2, "0")}:00–${String(Math.max(...breaches.map((b) => b.toHour)) + 1).padStart(2, "0")}:00` : "where"}, when the maker fell short. Every
+              {live ? (
+                <>
+                  {fmtDay(hj.day)}, {hc.id}: {hc.token.name} ({hc.token.symbol}) on {venues}, a live contract{hc.standin ? " with a stand-in token" : ""}, paid on
+                  Solana {hc.escrow.network === "devnet" ? "devnet" : "mainnet"}. {usd(hj.payUsd)} went to the maker and {usd(hj.heldUsd)} stayed in escrow.{" "}
+                </>
+              ) : <>{fmtDay(hj.day)}, sample contract. </>}
+              Each of the 24 sectors is one hour, read clockwise from midnight UTC.{" "}
+              {missed ? <>The magenta break is {missed} UTC, when the maker fell short. </> : null}Every
               day&rsquo;s pattern is drawn from that day&rsquo;s evidence hash, so no two seals match.
+              {txUrl && (
+                <>
+                  {" "}
+                  <a className="link" href={txUrl} target="_blank" rel="noreferrer">See the payment on Solana</a>
+                </>
+              )}
             </figcaption>
           </figure>
         </section>
@@ -172,8 +222,11 @@ export default async function Home() {
                 <p className="small" style={{ fontSize: 16 }}>The earned share goes to the maker in USDC. The rest stays in escrow, where the founder can still release it. A memo in the same transaction carries the sha256 of every reading and ruling behind the payment.</p>
               </div>
               <div className="specimen" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <span className="code" style={{ fontSize: 13.5 }}>{feature.memo}</span>
-                <span className="small">In the sample, {usd(fj.payUsd)} earned by the maker and {usd(fj.heldUsd)} held.</span>
+                <span className="code" style={{ fontSize: 13.5 }}>{hd.memo}</span>
+                <span className="small">
+                  {live ? <>On {hc.id}, {usd(hj.payUsd)} paid to the maker and {usd(hj.heldUsd)} held, in the transaction that carries this memo.</>
+                    : <>In the sample, {usd(hj.payUsd)} earned by the maker and {usd(hj.heldUsd)} held.</>}
+                </span>
               </div>
             </li>
           </ol>
@@ -186,9 +239,22 @@ export default async function Home() {
               <span className="marker">The daily statement</span>
               <h2 className="h2">One page a day that both sides can check.</h2>
             </div>
-            <p className="lede">This is the statement for {fmtDay(fj.day)} on the sample contract. Point at any hour to see the reading behind it, then hash the evidence yourself.</p>
+            {live ? (
+              <p className="lede">
+                This is the statement for {fmtDay(hj.day)} on {hc.id}, a live contract, as it was paid on Solana. Point at any hour to see
+                the reading behind it, then check the evidence hash against the memo in the payment transaction.
+              </p>
+            ) : (
+              <p className="lede">This is the statement for {fmtDay(hj.day)} on the sample contract. Point at any hour to see the reading behind it, then hash the evidence yourself.</p>
+            )}
           </div>
-          <Statement c={c} d={feature} />
+          <Statement c={hc} d={hd} />
+          {live && (
+            <p className="small" style={{ marginTop: 18 }}>
+              For breaches, a maker&rsquo;s explanation and the founder&rsquo;s ruling, read{" "}
+              <Link className="link" href={`/app/contracts/${c.id}/${fj.day}`}>the sample contract&rsquo;s {fmtDay(fj.day, { day: "numeric", month: "long" })} statement</Link>, built from generated data.
+            </p>
+          )}
         </section>
 
         {/* ── Rulings ──────────────────────────────────────── */}

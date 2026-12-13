@@ -90,8 +90,8 @@ export default async function Makers() {
                 team has to send you there. The agent says it is an AI, reads you the venue, the hours and the readings, and asks what happened.
               </p>
               <dl className="kv" style={{ marginTop: 6 }}>
-                <dt>Exchange outage</dt><dd>Accepted if the data shows the venue degraded then</dd>
-                <dt>Market move</dt><dd>Accepted if SOL, BTC or the token itself fell hard in that window</dd>
+                <dt>Exchange outage</dt><dd>Excuses each breach hour in which the exchange&rsquo;s ticker was stale or missing in at least half the readings. Not a pool shortfall</dd>
+                <dt>Market move</dt><dd>Excuses the breach hours SOL or BTC fell hard in. The token&rsquo;s own fall covers a depth or pool hour only as far as the fall itself</dd>
                 <dt>Maintenance</dt><dd>Accepted while grace hours remain this month</dd>
                 <dt>Anything else</dt><dd>Written down for the founder, who can still release the money</dd>
               </dl>
