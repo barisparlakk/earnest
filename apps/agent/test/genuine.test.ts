@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoFor } from "@earnest/core";
-import { genuinePayments, type GenuineRules, type PaymentCandidate, type TxView } from "../src/escrow";
+import { genuinePayments, idsSignedBy, type GenuineRules, type PaymentCandidate, type TxView } from "../src/escrow";
 
 const VAULT = "3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j";
 const STRANGER = "StrangerWa11et1111111111111111111111111111111";
@@ -84,5 +84,17 @@ describe("genuinePayments", () => {
     const tx = payment({ accountKeys: [{ pubkey: "AgentMember1111111111111111111111111111111111", signer: true }, { pubkey: VAULT_ATA, signer: false }, { pubkey: PAYOUT_ATA, signer: false }] });
     expect(genuinePayments([row(tx)], squads)).toHaveLength(1);
     expect(genuinePayments([row(tx)], rules)).toHaveLength(0);
+  });
+});
+
+describe("idsSignedBy", () => {
+  const terms = (id: string) => `earnest:v1 ${id} terms sha256=abc`;
+  it("takes an id the vault wrote, and not one a stranger wrote next to the vault", () => {
+    const stranger = payment({ accountKeys: [{ pubkey: STRANGER, signer: true }, { pubkey: VAULT, signer: false }] });
+    const ids = idsSignedBy([{ memo: terms("EAR-0002"), tx: payment() }, { memo: terms("EAR-0009"), tx: stranger }], VAULT);
+    expect([...ids]).toEqual(["EAR-0002"]);
+  });
+  it("still takes an id whose transaction couldn't be read, so it is never reused by mistake", () => {
+    expect([...idsSignedBy([{ memo: terms("EAR-0007"), tx: null }], VAULT)]).toEqual(["EAR-0007"]);
   });
 });

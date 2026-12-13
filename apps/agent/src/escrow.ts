@@ -215,10 +215,27 @@ export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "re
 
 export const vaultExists = () => existsSync(VAULT_FILE);
 
+/** The contract ids named by Earnest memos the vault signed. Anyone can put a memo next to the vault, so a memo from another signer doesn't take an id; one that couldn't be read still does, so an id is never reused by mistake. */
+export function idsSignedBy(rows: { memo?: string | null; tx: TxView | null }[], vaultKey: string): Set<string> {
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (r.tx && !r.tx.accountKeys.some((k) => k.signer && k.pubkey === vaultKey)) continue;
+    for (const m of r.memo?.matchAll(/earnest:v1 (\S+) /g) ?? []) ids.add(m[1]);
+  }
+  return ids;
+}
+
 /** Contract ids whose terms this vault has written on chain. Such an id is never given to another contract. */
 export async function idsOnChain(): Promise<Set<string>> {
-  const history = await connection("devnet").getSignaturesForAddress(vault().publicKey, { limit: 1000 });
-  const ids = new Set<string>();
-  for (const t of history) for (const m of t.memo?.matchAll(/earnest:v1 (\S+) /g) ?? []) ids.add(m[1]);
-  return ids;
+  const conn = connection("devnet");
+  const key = vault().publicKey;
+  const named = (await conn.getSignaturesForAddress(key, { limit: 1000 })).filter((t) => !t.err && /earnest:v1 /.test(t.memo ?? ""));
+  const rows: { memo?: string | null; tx: TxView | null }[] = [];
+  for (let i = 0; i < named.length; i += 25) {
+    const part = named.slice(i, i + 25);
+    const txs = await conn.getParsedTransactions(part.map((t) => t.signature), { commitment: "confirmed", maxSupportedTransactionVersion: 0 })
+      .catch(() => part.map(() => null));
+    part.forEach((t, j) => rows.push({ memo: t.memo, tx: txs[j] ? viewOf(txs[j]!) : null }));
+  }
+  return idsSignedBy(rows, key.toBase58());
 }
