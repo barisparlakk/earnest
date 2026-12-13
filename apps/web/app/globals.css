@@ -124,7 +124,7 @@ a { color: inherit; }
 }
 @media (max-width: 520px) {
   .hours-split { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .hours-half > .hours { gap: 2px; }
+  .hours-half > .hours { gap: 1px; }
   /* Twelve to a row on a phone: about 24px wide at 375px, so the height carries the tap target. */
   .ledger .hcell, .ledger-compact .hcell { height: 40px; }
 }
