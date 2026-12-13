@@ -1,11 +1,12 @@
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import {
   clusterApiUrl, Connection, Keypair, PublicKey, sendAndConfirmTransaction, Transaction, TransactionInstruction, LAMPORTS_PER_SOL,
+  type ParsedTransactionWithMeta,
 } from "@solana/web3.js";
 import {
   createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { paidBefore, type Contract } from "@earnest/core";
+import { paidBefore, type Contract, type VaultTx } from "@earnest/core";
 import { KEYS_DIR, VAULT_FILE, loadKeypair } from "./paths";
 import { isSquads, squadsPay, vaultPdaOf, vaultUsdc } from "./squads";
 
@@ -77,18 +78,139 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
   return sendAndConfirmTransaction(conn, tx, [kp]);
 }
 
-/** A payment this vault already made for the memo's day, if the chain has one: its signature and memo as sent. */
+/** The balance of one token account before and after a transaction, as the RPC reports it. */
+export interface TokenBalanceView { account: string; mint: string; amount: bigint }
+
+/** What the check needs of a transaction: who signed, who paid the fee, whether it failed, and how token balances moved. */
+export interface TxView {
+  err: unknown;
+  /** Account keys in message order. The first is the fee payer. */
+  accountKeys: { pubkey: string; signer: boolean }[];
+  pre: TokenBalanceView[];
+  post: TokenBalanceView[];
+}
+
+/** A row of the vault's history together with the transaction it names. `tx` is null when the transaction itself wasn't read. */
+export interface PaymentCandidate extends VaultTx { tx: TxView | null }
+
+export interface GenuineRules {
+  /** Keys that may write Earnest's memos: the vault key (keypair custody) or the spending-limit members (Squads). One must sign and pay the fee. */
+  signers: string[];
+  /** The token account USDC leaves: the vault's. */
+  vaultTokenAccount: string;
+  /** The token account USDC arrives in: the maker's payout wallet's (the team's refund wallet's, for a refund). */
+  payoutTokenAccount: string;
+  mint: string;
+}
+
+const PAY_MEMO = /earnest:v1 \S+ \d{4}-\d{2}-\d{2} pay=(\d+)bps sha256=[0-9a-f]{64}/g;
+
+/** A day that pays nothing writes only a memo: every Earnest payment memo in the transaction says pay=0bps. Anything else moves USDC. */
+function movesUsdc(memo: string): boolean {
+  const bps = [...memo.matchAll(PAY_MEMO)].map((m) => Number(m[1]));
+  return !(bps.length > 0 && bps.every((b) => b === 0));
+}
+
+const held = (bs: TokenBalanceView[], account: string, mint: string) =>
+  bs.filter((b) => b.account === account && b.mint === mint).reduce((sum, b) => sum + b.amount, 0n);
+
+/**
+ * Keeps the rows of a history that really are the contract's own payments. A memo is free text anyone can attach
+ * to a transfer to the vault, so matching on text alone lets a stranger write "paid" for a day that never was.
+ * A row is kept only if its transaction
+ *   - didn't fail,
+ *   - was signed by one of `signers`, and that signer also paid the fee (a stranger can list the vault among a
+ *     transaction's accounts but can't make it the fee payer without its signature), and
+ *   - unless every memo in it says pay=0bps, took USDC out of the vault's token account and put it in the payout
+ *     wallet's token account.
+ * A row whose transaction wasn't read is dropped.
+ */
+export function genuinePayments(txs: PaymentCandidate[], rules: GenuineRules): VaultTx[] {
+  const out: VaultTx[] = [];
+  for (const c of txs) {
+    const { tx } = c;
+    if (c.err || !c.memo || !tx || tx.err) continue;
+    const payer = tx.accountKeys[0];
+    if (!payer?.signer || !rules.signers.includes(payer.pubkey)) continue;
+    if (movesUsdc(c.memo)) {
+      const left = held(tx.pre, rules.vaultTokenAccount, rules.mint) - held(tx.post, rules.vaultTokenAccount, rules.mint);
+      const arrived = held(tx.post, rules.payoutTokenAccount, rules.mint) - held(tx.pre, rules.payoutTokenAccount, rules.mint);
+      if (left <= 0n || arrived <= 0n) continue;
+    }
+    out.push({ signature: c.signature, memo: c.memo, err: c.err });
+  }
+  return out;
+}
+
+/** A parsed transaction as the checks read it. */
+export function viewOf(t: ParsedTransactionWithMeta): TxView {
+  const keys = t.transaction.message.accountKeys.map((k) => ({ pubkey: k.pubkey.toBase58(), signer: k.signer }));
+  const balances = (bs: NonNullable<NonNullable<ParsedTransactionWithMeta["meta"]>["preTokenBalances"]> | null | undefined): TokenBalanceView[] =>
+    (bs ?? []).flatMap((b) => (keys[b.accountIndex] ? [{ account: keys[b.accountIndex].pubkey, mint: b.mint, amount: BigInt(b.uiTokenAmount.amount) }] : []));
+  return { err: t.meta?.err ?? null, accountKeys: keys, pre: balances(t.meta?.preTokenBalances), post: balances(t.meta?.postTokenBalances) };
+}
+
+/** The text paidBefore looks for in a memo: a daily payment matches on contract and day, a release on the whole memo. */
+function needleOf(memo: string, kind: "daily" | "release"): string {
+  const cut = memo.indexOf(" pay=");
+  return kind === "daily" && cut > 0 ? memo.slice(0, cut + 1) : memo;
+}
+
+/**
+ * The rows of `history` that name this memo and are genuine payments. Only rows that name it are opened, so a busy
+ * vault costs few calls. Throws if a transaction can't be read: treating it as "not a payment" could pay a day twice.
+ */
+export async function genuineHistory(
+  conn: Connection, history: VaultTx[], memo: string, kind: "daily" | "release", rules: GenuineRules,
+): Promise<VaultTx[]> {
+  const needle = needleOf(memo, kind);
+  const seen = new Set<string>();
+  const named = history.filter((t) => !t.err && t.memo?.includes(needle) && !seen.has(t.signature) && !!seen.add(t.signature));
+  const candidates: PaymentCandidate[] = [];
+  for (let i = 0; i < named.length; i += 25) {
+    const part = named.slice(i, i + 25);
+    const txs = await conn.getParsedTransactions(part.map((t) => t.signature), { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+    part.forEach((t, j) => {
+      const tx = txs[j];
+      if (!tx) throw new Error(`Couldn't read transaction ${t.signature} to check it is a payment.`);
+      candidates.push({ ...t, tx: viewOf(tx) });
+    });
+  }
+  // The history is newest first and paidBefore takes the oldest match, so the order of the rows is kept.
+  const genuine = new Set(genuinePayments(candidates, rules).map((t) => t.signature));
+  return named.filter((t) => genuine.has(t.signature));
+}
+
+/** Who may sign a payment of this contract, and which token accounts it moves USDC between. */
+export function rulesFor(c: Contract, recipient: string, vaultKey: PublicKey): GenuineRules {
+  const mint = new PublicKey(c.escrow.usdcMint);
+  const vaultOwner = isSquads(c) ? vaultPdaOf(new PublicKey(c.escrow.custody.multisig), c.escrow.custody.vaultIndex) : vaultKey;
+  return {
+    signers: isSquads(c) ? c.escrow.custody.members : [vaultKey.toBase58()],
+    vaultTokenAccount: getAssociatedTokenAddressSync(mint, vaultOwner, true).toBase58(),
+    payoutTokenAccount: getAssociatedTokenAddressSync(mint, new PublicKey(recipient), true).toBase58(),
+    mint: mint.toBase58(),
+  };
+}
+
+/**
+ * A payment this vault already made for the memo's day, if the chain has one: its signature and memo as sent.
+ * Only genuine payments count (see genuinePayments): a stranger's memo sent to the vault never makes a day "paid".
+ */
 export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<{ signature: string; memo: string } | undefined> {
   const conn = connection(c.escrow.network);
   // Squads custody: a payment through the spending limit lists the vault PDA among its accounts, writable, so
   // the vault PDA's history holds every payment (seen on devnet in scripts/squads-proof.ts). A day that pays nothing is
   // only a memo from the spending-limit member and never touches the vault, so that key's history is read too.
   // The members come from the contract, so no key file is needed to look.
+  const vaultKey = isSquads(c) ? new PublicKey(c.escrow.vault) : vault().publicKey;
   const addresses = isSquads(c)
     ? [vaultPdaOf(new PublicKey(c.escrow.custody.multisig), c.escrow.custody.vaultIndex), ...c.escrow.custody.members.map((m) => new PublicKey(m))]
-    : [vault().publicKey];
+    : [vaultKey];
   const history = (await Promise.all(addresses.map((a) => conn.getSignaturesForAddress(a, { limit: 1000 })))).flat();
-  return paidBefore(history, memo, kind);
+  // A refund goes to the team's wallet, a payment or a release to the maker's.
+  const recipient = / refund held=/.test(memo) && c.team.refundWallet ? c.team.refundWallet : c.maker.payoutWallet;
+  return paidBefore(await genuineHistory(conn, history, memo, kind, rulesFor(c, recipient, vaultKey)), memo, kind);
 }
 
 export const vaultExists = () => existsSync(VAULT_FILE);
