@@ -98,3 +98,13 @@ describe("funding a contract's own vault", () => {
     expect(() => fundInstructions(own, Keypair.generate().publicKey, 0n, "m")).toThrow(/above zero/);
   });
 });
+
+describe("the stand-in maker's payout wallet", () => {
+  it("comes from the vault key, the same on every run and never the vault itself", async () => {
+    const { derivedPayee } = await import("../src/standin");
+    const a = derivedPayee(agentSecret), b = derivedPayee(Uint8Array.from(agentSecret));
+    expect(a.publicKey.equals(b.publicKey)).toBe(true);
+    expect(a.publicKey.equals(Keypair.fromSecretKey(agentSecret).publicKey)).toBe(false);
+    expect(derivedPayee(Keypair.generate().secretKey).publicKey.equals(a.publicKey)).toBe(false);
+  });
+});

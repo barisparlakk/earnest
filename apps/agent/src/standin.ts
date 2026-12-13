@@ -1,6 +1,7 @@
 import { Keypair } from "@solana/web3.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { addDays, dayOf, DEVNET_USDC, makerPosition, topProviders, type CexVenueKpi, type Contract, type LiquidityEvent } from "@earnest/core";
 import type { StoreBackend } from "@earnest/core/store";
 import { CoinGecko, num, type Ticker } from "./coingecko";
@@ -173,7 +174,7 @@ export async function createStandin(store: StoreBackend, mintArg?: string): Prom
   }
 
   // 4. A devnet wallet that receives the stand-in maker's pay. Never the real provider's address.
-  const payKp = standinPayee();
+  const payKp = standinPayee(vaultKp.secretKey);
 
   const today = dayOf(new Date().toISOString());
   const draft: Contract = {
@@ -237,14 +238,22 @@ async function bookTerms(cg: CoinGecko, coingeckoId: string, depthShare: number,
     }));
 }
 
-/** A devnet wallet that receives a stand-in maker's pay. Never a real provider's address. */
-function standinPayee(): Keypair {
+/**
+ * A devnet wallet that receives a stand-in maker's pay. Never a real provider's address. Where no key file is kept
+ * (a workflow run, whose keys folder is gone when it ends) it is derived from the vault key, so the same wallet
+ * comes back on every run and its pay can still be reached.
+ */
+function standinPayee(vaultSecret: Uint8Array): Keypair {
   const payFile = join(KEYS_DIR, "standin-maker.json");
   if (existsSync(payFile)) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(payFile, "utf8")) as number[]));
-  const kp = Keypair.generate();
+  const kp = derivedPayee(vaultSecret);
   writeFileSync(payFile, JSON.stringify([...kp.secretKey]), { mode: 0o600 });
   return kp;
 }
+
+/** The stand-in maker's payout key, from the vault key alone. */
+export const derivedPayee = (vaultSecret: Uint8Array) =>
+  Keypair.fromSeed(createHash("sha256").update("earnest:v1 standin payee\n").update(vaultSecret).digest());
 
 /** The first free id: not in the store, and never written on chain, so a removed contract's id isn't reused. */
 async function nextId(store: StoreBackend): Promise<string> {
@@ -303,7 +312,7 @@ export async function createBookStandin(store: StoreBackend, coingeckoId: string
     createdAt: new Date().toISOString(),
     token: { symbol, name: coin.name, mint, coingeckoId: coin.id },
     team: { name: `${coin.name} (stand-in, not a client)`, founderName: "Founder" },
-    maker: { name: "Exchange books (stand-in)", deskContact: "Played by you on the demo call", wallets: [], payoutWallet: standinPayee().publicKey.toBase58() },
+    maker: { name: "Exchange books (stand-in)", deskContact: "Played by you on the demo call", wallets: [], payoutWallet: standinPayee(vaultKp.secretKey).publicKey.toBase58() },
     term: { start: today, end: addDays(today, 30), monthlyFeeUsd: 15000 },
     venues: { cex, pools: [] },
     weights: { spread: 0.4, depth: 0.6, pool: 0 },

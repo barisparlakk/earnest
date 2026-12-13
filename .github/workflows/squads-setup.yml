@@ -1,6 +1,7 @@
 name: Squads setup
 
 # Gives one contract its own Squads vault, by hand only: never on a schedule or a push.
+# 0. standin                        optional: a new stand-in contract first, which gets the next free id
 # 1. escrow squads <id> --standin   the contract's own 2 of 2 multisig of stand-in team and maker keys,
 #                                    derived from the vault key, with a daily spending limit for the agent
 # 2. escrow fund <id> <USDC>        optional: USDC from the agent key into that vault, with the funding memo
@@ -10,8 +11,13 @@ on:
   workflow_dispatch:
     inputs:
       contract_id:
-        description: "Contract id, for example EAR-0006. It must have no custody, no terms on chain and no payments yet."
-        required: true
+        description: "Contract id, for example EAR-0006. It must have no custody, no terms on chain and no payments yet. Leave empty with a new stand-in."
+        required: false
+        default: ""
+      standin:
+        description: "Make a new stand-in first: pool (the busiest traceable pool), pool:<token mint>, or books:<CoinGecko coin id>. Empty uses contract_id."
+        required: false
+        default: ""
       daily:
         description: "Daily spending limit in USDC. Empty means one day's fee from the contract."
         required: false
@@ -38,16 +44,22 @@ jobs:
     timeout-minutes: 20
     env:
       CONTRACT_ID: ${{ inputs.contract_id }}
+      STANDIN: ${{ inputs.standin }}
       DAILY: ${{ inputs.daily }}
       FUND: ${{ inputs.fund }}
       OPEN: ${{ inputs.open }}
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
     steps:
       - name: Check the inputs
         run: |
-          if ! printf '%s' "$CONTRACT_ID" | grep -Eq '^[A-Za-z0-9-]{1,40}$'; then echo "That isn't a contract id."; exit 1; fi
+          if [ -n "$STANDIN" ]; then
+            if [ -n "$CONTRACT_ID" ]; then echo "Give a contract id or a new stand-in, not both."; exit 1; fi
+            if ! printf '%s' "$STANDIN" | grep -Eq '^(pool|pool:[1-9A-HJ-NP-Za-km-z]{32,44}|books:[a-z0-9-]{1,80})$'; then echo "standin must be pool, pool:<mint> or books:<coin id>."; exit 1; fi
+          elif ! printf '%s' "$CONTRACT_ID" | grep -Eq '^[A-Za-z0-9-]{1,40}$'; then echo "That isn't a contract id."; exit 1; fi
           for v in "$DAILY" "$FUND"; do
             if [ -n "$v" ] && ! printf '%s' "$v" | grep -Eq '^[0-9]{1,9}(\.[0-9]{1,6})?$'; then echo "\"$v\" isn't an amount of USDC."; exit 1; fi
           done
@@ -67,6 +79,18 @@ jobs:
           umask 077
           mkdir -p keys
           printf '%s' "$VAULT_KEY" > keys/vault.json
+      - name: New stand-in contract
+        if: inputs.standin != ''
+        run: |
+          case "$STANDIN" in
+            pool) pnpm earnest standin | tee "$RUNNER_TEMP/standin.log" ;;
+            pool:*) pnpm earnest standin "${STANDIN#pool:}" | tee "$RUNNER_TEMP/standin.log" ;;
+            books:*) pnpm earnest standin --books "${STANDIN#books:}" | tee "$RUNNER_TEMP/standin.log" ;;
+          esac
+          id=$(grep -oE '^Saved EAR-[0-9]+' "$RUNNER_TEMP/standin.log" | head -1 | cut -d' ' -f2)
+          if [ -z "$id" ]; then echo "The stand-in wasn't saved."; exit 1; fi
+          echo "CONTRACT_ID=$id" >> "$GITHUB_ENV"
+          echo "New stand-in: $id"
       - name: Squads custody
         run: |
           if [ -n "$DAILY" ]; then pnpm earnest escrow squads "$CONTRACT_ID" --standin --daily "$DAILY"
