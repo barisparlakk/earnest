@@ -198,14 +198,14 @@ export function feePayerOf(tx: RpcTransaction | null | undefined): string | null
 
 /**
  * For the newest MAX_OPENED transactions of `history`, who signed each and the change in the vault's USDC.
- * A few batched requests. A transaction the RPC doesn't return is left
+ * A few batched requests, then single retries for what the RPC turned away. A transaction it still doesn't return is left
  * out, and classify() then can't vouch for its memo or tell which way its USDC went.
  */
 async function txInfos(history: RpcSignature[], vault: string, mint: string, network: "devnet" | "mainnet-beta"): Promise<Map<string, TxInfo>> {
   const out = new Map<string, TxInfo>();
   const open = history.filter((t) => !t.err);
   const todo = [...open.filter((t) => t.memo && /earnest:v1 /.test(t.memo)), ...open.filter((t) => !(t.memo && /earnest:v1 /.test(t.memo)))].slice(0, MAX_OPENED);
-  const asked = async (part: RpcSignature[]) => {
+  const asked = async (part: RpcSignature[], ms = 8000) => {
     try {
       const res = await fetch(rpcUrl(network), {
         method: "POST",
@@ -215,7 +215,7 @@ async function txInfos(history: RpcSignature[], vault: string, mint: string, net
           params: [t.signature, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
         }))),
         next: { revalidate: 60 },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(ms),
       });
       if (!res.ok) return;
       const j = (await res.json()) as { id: number; result?: RpcTransaction | null }[];
@@ -229,7 +229,19 @@ async function txInfos(history: RpcSignature[], vault: string, mint: string, net
   };
   const parts: RpcSignature[][] = [];
   for (let i = 0; i < todo.length; i += BATCH) parts.push(todo.slice(i, i + BATCH));
-  await Promise.all(parts.map(asked));
+  for (const part of parts) await asked(part); // one batch at a time: the public RPC turns parallel batches away
+  // The public devnet RPC often turns batches away (429). Ask again for what's missing, one at a time and spaced out,
+  // within a few seconds, so the page can vouch for every memo instead of showing them unchecked.
+  const until = Date.now() + 6000;
+  for (let round = 0; round < 3 && Date.now() < until; round++) {
+    const missing = todo.filter((t) => !out.has(t.signature));
+    if (!missing.length) break;
+    for (const t of missing) {
+      if (Date.now() >= until) break;
+      await asked([t], Math.max(1000, Math.min(3000, until - Date.now())));
+      await new Promise((r) => setTimeout(r, 150 + round * 250));
+    }
+  }
   return out;
 }
 
