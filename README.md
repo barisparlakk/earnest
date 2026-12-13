@@ -69,7 +69,7 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 
 ## How CoinGecko API is used
 
-CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and keeps the part of each CoinGecko answer a reading used: the contract's exchange tickers, the pool's attributes, the market rows and the price points. Its sha256 is the reading's `rawDigest`, which goes into the day's evidence hash, and a live day's statement offers those answers as a JSON download (readings from the agent's update on 13 December on; earlier ones carry only their digest), so anyone can hash them and match each reading.
+CoinGecko is where every number Earnest judges comes from. The agent calls the Pro API directly (`apps/agent/src/coingecko.ts`), retries rate limits and server errors, and keeps the part of each CoinGecko answer a reading used: the contract's exchange tickers, the pool's attributes, the market rows and the price points. Its sha256 is the reading's `rawDigest`, which goes into the day's evidence hash, and a live day's statement offers those answers as a JSON download (every reading from 13 December 2026 on; earlier ones carry only their digest), so anyone can hash them and match each reading.
 
 | What Earnest needs | Endpoint | Where |
 |---|---|---|
