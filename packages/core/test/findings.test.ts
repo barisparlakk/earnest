@@ -104,14 +104,21 @@ describe("market_move explanations", () => {
     expect(said(j).kind).toBe("explanation_rejected");
     expect(said(j).detail).toContain("The wider market was calm in that window, so a market move doesn't explain the gap.");
   });
-  it("excuses only the hours SOL or BTC fell in", () => {
-    const j = judgeWith((h) => (h === 11 ? { solChange1hPct: -3 } : {}));
-    expect(said(j).detail).toContain("SOL or BTC fell at least 2.5% within an hour in 11:00–12:00 UTC (3 samples).");
+  it("excuses only the hours SOL or BTC fell in, and only a shortfall no bigger than the fall", () => {
+    // $24,500 is 2% short; SOL fell 3% in the 11:00 hour.
+    const j = judgeWith((h) => (h === 11 ? { solChange1hPct: -3 } : {}), 24_500);
+    expect(said(j).detail).toContain("SOL or BTC fell at least 2.5% within an hour in 11:00–12:00 UTC, and the shortfall was no bigger than that fall.");
     expect(gateDepth(j)).toEqual({ 10: "missed", 11: "excused", 12: "missed", 13: "missed" });
+  });
+  it("doesn't let a 3% SOL fall excuse a book 80% under the term", () => {
+    const j = judgeWith((h) => (h === 11 ? { solChange1hPct: -3 } : {}));
+    expect(said(j).kind).toBe("explanation_rejected");
+    expect(said(j).detail).toContain("In 11:00–12:00 UTC SOL or BTC fell 3% at most, too little to explain a reading that far short");
+    expect(pay(j)).toEqual(pay(judge(short(day()))));
   });
   it("names each reason for the hours it covers and the hours it doesn't", () => {
     const j = judgeWith((h) => (h === 11 ? { solChange1hPct: -3 } : h === 12 ? { tokenChange1hPct: -3 } : {}));
-    expect(said(j).detail).toMatch(/SOL or BTC fell.*11:00–12:00 UTC.*In 12:00–13:00 UTC TAIL fell 3% at most.*In 10:00–11:00, 13:00–14:00 UTC the market was calm/);
+    expect(said(j).detail).toMatch(/In 11:00–12:00 UTC SOL or BTC fell 3% at most.*In 12:00–13:00 UTC TAIL fell 3% at most.*In 10:00–11:00, 13:00–14:00 UTC the market was calm/);
   });
 });
 

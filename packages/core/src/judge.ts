@@ -19,6 +19,8 @@ interface Point {
   crash: boolean;
   outage: boolean;
   anomaly: boolean;
+  /** CoinGecko answered but the venue's ticker wasn't in the answer: nothing could be seen. */
+  unseen?: boolean;
 }
 
 export interface JudgeInput {
@@ -62,13 +64,26 @@ function looksDown(c: Contract, s: Sample, r: Sample["cex"][number]): boolean {
   return r.isStale || fetchAgeMin > c.rules.staleMinutes;
 }
 
+/** Why an hour with readings but no ticker for the venue is held: nobody could see the maker's book. */
+export const NO_TICKER = "No ticker for this venue in CoinGecko's answer, so the liquidity couldn't be seen";
+
 function cexPoints(c: Contract, s: Sample, k: CexVenueKpi, crash: boolean): Point[] {
   const r = s.cex.find((x) => x.exchangeId === k.exchangeId);
   const base = { t: s.t, hour: hourOf(s.t), minute: minuteOf(s.t), venue: k.exchangeId, crash, anomaly: !!r?.isAnomaly };
-  if (!r || !r.found) {
+  const threshold = (component: Component) => component === "spread" ? k.maxSpreadPct : k.minDepthUsd;
+  // Nothing recorded for the venue at all is Earnest's own gap (the venue wasn't read), so it counts for the maker.
+  if (!r) {
     return (["spread", "depth"] as Component[]).map((component) => ({
-      ...base, component, value: null, threshold: component === "spread" ? k.maxSpreadPct : k.minDepthUsd,
-      status: "nodata" as HourStatus, reason: "No ticker returned for this venue", outage: false,
+      ...base, component, value: null, threshold: threshold(component),
+      status: "nodata" as HourStatus, reason: "Earnest didn't read this venue in this sample", outage: false,
+    }));
+  }
+  // CoinGecko answered, but without this venue's ticker. A desk that stops quoting, or a pair that gets delisted,
+  // looks exactly like this, so it is not paid as if it were met. A market-wide crash still excuses it.
+  if (!r.found) {
+    return (["spread", "depth"] as Component[]).map((component) => ({
+      ...base, component, value: null, threshold: threshold(component), outage: false, unseen: true,
+      ...(crash ? { status: "excused" as HourStatus, reason: "Market-wide drop in this hour" } : { status: "missed" as HourStatus, reason: NO_TICKER }),
     }));
   }
   const outage = looksDown(c, s, r);
@@ -135,7 +150,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
   for (const [k, pts] of series) {
     const [component, venue] = k.split("|") as [Component, string];
     if (component === "spread") continue;
-    const judged = pts.filter((p) => p.status === "met" || p.status === "missed");
+    const judged = pts.filter((p) => (p.status === "met" || p.status === "missed") && !p.unseen);
     const a = judged.filter((p) => nearEdge(p.minute));
     const b = judged.filter((p) => !nearEdge(p.minute));
     if (a.length < 4 || b.length < 8) continue;
@@ -198,7 +213,8 @@ export function judgeDay(input: JudgeInput): DayJudgment {
         status = "met";
       } else {
         status = "missed";
-        reason = hp.find((p) => p.status === "missed" && p.reason)?.reason;
+        const unseen = hp.filter((p) => p.unseen && p.status === "missed").length;
+        reason = unseen * 2 >= hp.length ? NO_TICKER : hp.find((p) => p.status === "missed" && p.reason && !p.unseen)?.reason;
       }
       cells.push({ hour, component, venue, status, samples: hp.length, metSamples: met, value, threshold, reason });
     }
@@ -310,10 +326,12 @@ export function judgeDay(input: JudgeInput): DayJudgment {
         : `It names no hour of the breach (${targets.map((b) => `${hh(b.fromHour)}–${hh(b.toHour + 1)}`).join(", ")} UTC), so there is nothing for it to excuse.`;
     } else if (e.category === "exchange_outage") {
       // An hour is excused only when the exchange looked down in at least half of that hour's readings,
-      // the same bar an hour has to clear to count as met.
+      // the same bar an hour has to clear to count as met. Down means a ticker CoinGecko marked stale or hadn't
+      // fetched for too long. A ticker missing from the answer is not proof of an outage: it is also what a
+      // desk that stopped quoting looks like, so it stays with the founder.
       const down = (venue: string, h: number) => {
         const hs = samplesIn(h);
-        const n = hs.filter((s) => { const r = s.cex.find((x) => x.exchangeId === venue); return !r || !r.found || looksDown(c, s, r); }).length;
+        const n = hs.filter((s) => { const r = s.cex.find((x) => x.exchangeId === venue); return !!r && r.found && looksDown(c, s, r); }).length;
         return { n, share: hs.length ? n / hs.length : 0 };
       };
       let signs = 0;
@@ -327,38 +345,50 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       accepted = excused.length > 0;
       const poolNote = pool.length ? " An exchange outage doesn't move liquidity in an onchain pool, so the pool hours stay missed." : "";
       why = accepted
-        ? `CoinGecko shows the venue down in at least half the readings of ${hrs(excused.map((x) => x.hour))} UTC (${signs} stale or missing readings), so ${excused.length > 1 ? "those hours are" : "that hour is"} excused.`
+        ? `CoinGecko shows the venue down in at least half the readings of ${hrs(excused.map((x) => x.hour))} UTC (${signs} stale readings), so ${excused.length > 1 ? "those hours are" : "that hour is"} excused.`
           + (fresh.length ? ` In ${hrs(fresh)} UTC most readings were fresh, so ${fresh.length > 1 ? "they stay" : "it stays"} missed.` : "") + poolNote
         : pool.length === window.length
           ? "An exchange outage doesn't move liquidity in an onchain pool, so it can't excuse a pool shortfall."
           : signs
-            ? `CoinGecko marked the ticker stale or missing in only ${signs} reading${signs > 1 ? "s" : ""}, short of half of any missed hour, so the outage claim doesn't cover the breach.${poolNote}`
-            : `CoinGecko showed the exchange trading normally in that window, with fresh tickers, so the outage claim isn't supported.${poolNote}`;
+            ? `CoinGecko marked the ticker stale in only ${signs} reading${signs > 1 ? "s" : ""}, short of half of any missed hour, so the outage claim doesn't cover the breach.${poolNote}`
+            : window.some((x) => x.reason === NO_TICKER)
+              ? `CoinGecko never marked the ticker stale in that window: it was missing from the answer. A missing ticker is also what a desk that stopped quoting looks like, so it isn't proof of an outage. The founder decides these hours.${poolNote}`
+              : `CoinGecko showed the exchange trading normally in that window, with fresh tickers, so the outage claim isn't supported.${poolNote}`;
     } else if (e.category === "market_move") {
-      // SOL or BTC falling half the crash limit excuses the hours it fell in. The token's own fall only lowers
-      // what a USD-valued position is worth, so it excuses a depth or pool hour no further short than that fall.
+      // A fall short of a crash lowers what a USD-valued book or position is worth, by about the size of the fall.
+      // So it excuses a depth or pool hour no further short than the biggest fall that hour, of SOL, BTC or the
+      // token itself. It never excuses a wide spread: only a full crash does, and that is excused on its own.
       const wide: number[] = [];
       const token: number[] = [];
       const calm: number[] = [];
-      const deep: number[] = [];
-      let wideSamples = 0;
-      let worst = 0;
+      const deep = { wide: [] as number[], token: [] as number[], worstWide: 0, worstToken: 0 };
+      const spread: number[] = [];
       for (const x of window) {
         const hs = samplesIn(x.hour);
-        const w = hs.filter((s) => (s.market.solChange1hPct ?? 0) <= half || (s.market.btcChange1hPct ?? 0) <= half).length;
-        const fall = Math.min(0, ...hs.map((s) => s.market.tokenChange1hPct ?? 0));
-        if (w) { wideSamples += w; wide.push(x.hour); excused.push(x); continue; }
+        const wideFall = Math.min(0, ...hs.flatMap((s) => [s.market.solChange1hPct ?? 0, s.market.btcChange1hPct ?? 0]));
+        const tokenFall = Math.min(0, ...hs.map((s) => s.market.tokenChange1hPct ?? 0));
+        const fall = Math.min(wideFall, tokenFall);
         if (fall > half) { calm.push(x.hour); continue; }
-        if (x.component !== "spread" && x.value !== null && x.value >= x.threshold * (1 + fall / 100)) { token.push(x.hour); excused.push(x); }
-        else { deep.push(x.hour); worst = Math.min(worst, fall); }
+        if (x.component === "spread") { spread.push(x.hour); continue; }
+        if (x.value !== null && x.value >= x.threshold * (1 + fall / 100)) {
+          (wideFall <= tokenFall ? wide : token).push(x.hour);
+          excused.push(x);
+        } else if (wideFall <= tokenFall) {
+          deep.wide.push(x.hour); deep.worstWide = Math.min(deep.worstWide, wideFall);
+        } else {
+          deep.token.push(x.hour); deep.worstToken = Math.min(deep.worstToken, tokenFall);
+        }
       }
       accepted = excused.length > 0;
       const sym = c.token.symbol;
       const parts: string[] = [];
-      if (wide.length) parts.push(`SOL or BTC fell at least ${Math.abs(half)}% within an hour in ${hrs(wide)} UTC (${wideSamples} samples).`);
+      if (wide.length) parts.push(`SOL or BTC fell at least ${Math.abs(half)}% within an hour in ${hrs(wide)} UTC, and the shortfall was no bigger than that fall. A falling market lowers the dollar value of a book or a position.`);
       if (token.length) parts.push(`${sym} itself fell at least ${Math.abs(half)}% within an hour in ${hrs(token)} UTC, while SOL and BTC held steady, and the shortfall was no bigger than that fall. A fall in the token lowers the dollar value of a position.`);
-      if (deep.length) parts.push(`In ${hrs(deep)} UTC ${sym} fell ${round1(Math.abs(worst))}% at most, too little to explain ${deep.length > 1 ? "readings" : "a reading"} that far short${window.some((x) => deep.includes(x.hour) && x.component === "spread") ? ", and a token's own fall doesn't widen the spread" : ""}, so ${deep.length > 1 ? "those hours stay" : "it stays"} missed.`);
-      if (calm.length) parts.push(accepted || deep.length
+      const tooLittle = (h: number[], who: string, fell: number) => `In ${hrs(h)} UTC ${who} fell ${round1(Math.abs(fell))}% at most, too little to explain ${h.length > 1 ? "readings" : "a reading"} that far short, so ${h.length > 1 ? "those hours stay" : "it stays"} missed.`;
+      if (deep.wide.length) parts.push(tooLittle(deep.wide, "SOL or BTC", deep.worstWide));
+      if (deep.token.length) parts.push(tooLittle(deep.token, sym, deep.worstToken));
+      if (spread.length) parts.push(`A move short of the ${c.rules.marketCrashPct}% crash limit doesn't widen a market maker's spread, so ${hrs(spread)} UTC ${spread.length > 1 ? "stay" : "stays"} missed.`);
+      if (calm.length) parts.push(accepted || deep.wide.length || deep.token.length || spread.length
         ? `In ${hrs(calm)} UTC the market was calm, so ${calm.length > 1 ? "those hours stay" : "it stays"} missed.`
         : "The wider market was calm in that window, so a market move doesn't explain the gap.");
       why = parts.join(" ");
@@ -384,6 +414,21 @@ export function judgeDay(input: JudgeInput): DayJudgment {
         category: e.category, callId: e.callId, explanationId: e.id,
         ...(accepted ? { excusedHours: [...new Set(excused.map((x) => x.hour))].sort((a, b) => a - b) } : {}),
       },
+    });
+  }
+
+  // Hours whose ticker was missing from CoinGecko's answer and that no explanation covered. They are held,
+  // and the day goes to the founder: nobody could see the book, so nobody should pay for it unasked.
+  let unseenHours = 0;
+  for (const k of c.venues.cex) {
+    const hours = [...new Set(cells.filter((x) => x.venue === k.exchangeId && x.status === "missed" && x.reason === NO_TICKER).map((x) => x.hour))].sort((a, b) => a - b);
+    if (!hours.length) continue;
+    unseenHours += hours.length;
+    findings.push({
+      kind: "missing_ticker", severity: "serious", venue: k.exchangeId, hours,
+      title: `No ${k.exchangeName} ticker in ${hours.length} hour${hours.length > 1 ? "s" : ""}`,
+      detail: `CoinGecko answered, but ${k.exchangeName}'s ${c.token.symbol} ticker wasn't in at least half of the readings of ${hrs(hours)} UTC, so its spread and depth couldn't be seen. A desk that stops quoting or a pair that is delisted looks like this, so those hours aren't paid as met, and the day waits for the founder. The maker can explain them.`,
+      evidence: { hours: hours.length },
     });
   }
 
@@ -439,7 +484,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
 
   const proposedPay = round2(fee * score);
   const heldShare = fee ? (fee - proposedPay) / fee : 0;
-  const needsFounder = loanBreach || thin || heldShare > c.rules.founderApprovalHoldPct / 100;
+  const needsFounder = loanBreach || thin || unseenHours > 0 || heldShare > c.rules.founderApprovalHoldPct / 100;
   const founder = input.founder && input.founder.day === day ? input.founder : undefined;
   let payUsd = proposedPay;
   if (founder) {

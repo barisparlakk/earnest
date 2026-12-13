@@ -186,6 +186,7 @@ export type FindingKind =
   | "agent_offline"
   | "snapshot_gaming"
   | "anomalous_ticker"
+  | "missing_ticker"
   | "loan_sale"
   | "maker_trades"
   | "token_move"
