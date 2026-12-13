@@ -6,7 +6,8 @@ import { base58Decode, buildLedger, canonicalJson, contractTerms, dailyFeeUsd, d
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeReading, takeSample } from "./recorder";
-import { balances, connection, initVault, paidOnChain, pay, vault, writeMemo } from "./escrow";
+import { balances, connection, fund, initVault, paidOnChain, pay, vault, writeMemo } from "./escrow";
+import { fundMemo, openRefusal, parseUsdc, standinMemberKeys, usdcText } from "./custody";
 import { createSquadsCustody, isSquads, limitState, squadsRefundProposal } from "./squads";
 import { settleDue } from "./settle";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
@@ -170,14 +171,17 @@ async function main() {
           console.log(`The agent can pay ${Number(l.amount) / 1e6} USDC a day to ${l.destinations.join(", ")}; ${Number(l.remaining) / 1e6} left until ${new Date(l.resetsAt * 1000).toISOString()}.`);
         }
       } else if (sub === "squads") {
-        // Opt-in custody: the contract's money moves from "one key the agent holds" to a Squads multisig of the
-        // team and the maker, with a daily spending limit for the agent. Only before the contract has been paid.
-        const id = rest.find((x) => !x.startsWith("--"));
+        // The default custody: the contract's money sits in its own Squads multisig of the team and the maker, with a
+        // daily spending limit for the agent, instead of the shared vault. Only before the contract has been paid.
         const flag = (n: string) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : undefined; };
-        const teamKey = flag("--team-key") ? loadKeypair(flag("--team-key")!) : null;
-        const makerKey = flag("--maker-key") ? loadKeypair(flag("--maker-key")!) : null;
-        if (!id || !teamKey || !makerKey) throw new Error("Usage: pnpm earnest escrow squads <id> --team-key <file> --maker-key <file> [--daily <USDC a day>]\nThe two keys are the team's and the maker's members of the multisig. They are stand-ins' keys: a real team and maker make the multisig in the Squads app.");
+        const id = rest.find((x, i) => !x.startsWith("--") && !["--team-key", "--maker-key", "--daily"].includes(rest[i - 1]));
+        const standin = rest.includes("--standin");
+        if (!id || (!standin && (!flag("--team-key") || !flag("--maker-key")))) throw new Error("Usage: pnpm earnest escrow squads <id> --standin | --team-key <file> --maker-key <file> [--daily <USDC a day>]\nThe two keys are the team's and the maker's members of the multisig. --standin derives stand-ins' keys from the agent key, so nothing new is saved. A real team and maker make the multisig in the Squads app.");
         const c = await pick(id);
+        const derived = standin ? standinMemberKeys(vault().secretKey, c.id) : null;
+        const teamKey = derived?.team ?? loadKeypair(flag("--team-key")!);
+        const makerKey = derived?.maker ?? loadKeypair(flag("--maker-key")!);
+        if (!teamKey || !makerKey) throw new Error("Couldn't read the --team-key or --maker-key file.");
         if (c.escrow.custody) throw new Error(`${c.id} already has Squads custody (${c.escrow.custody.multisig}).`);
         if (c.escrow.termsTx) throw new Error(`${c.id}'s terms are already on chain (${c.escrow.termsTx}) with the vault in them. Custody can only be set up before escrow open.`);
         const paid = (await store.read<Settlement>(c.id, "settlements")).filter((s) => s.status === "confirmed" || s.signature);
@@ -194,10 +198,25 @@ async function main() {
         console.log(`  vault ${made.vault} (hold the USDC; fund its token account)`);
         console.log(`  the agent (${agent.publicKey.toBase58()}) can pay ${Number(dailyUnits) / 1e6} USDC a day, only to ${c.maker.payoutWallet}`);
         console.log(`  anything else needs ${made.custody.threshold} of 2 approvals: the team and the maker`);
-        console.log(`Next: fund the vault with USDC, then pnpm earnest escrow open ${c.id}`);
+        if (derived) console.log(`  the members are stand-in keys derived from the agent key: team ${derived.team.publicKey.toBase58()}, maker ${derived.maker.publicKey.toBase58()}`);
+        console.log(`Next: pnpm earnest escrow fund ${c.id} <USDC> --confirm (or a deposit with memo "${fundMemo(c.id, dailyUnits)}"), then pnpm earnest escrow open ${c.id}`);
+      } else if (sub === "fund") {
+        // A deposit from the agent key's USDC into a contract's own Squads vault, with the memo that names the contract.
+        const [id, amount] = rest.filter((x) => !x.startsWith("--"));
+        if (!id || !amount) throw new Error("Usage: pnpm earnest escrow fund <id> <USDC> [--confirm]");
+        const c = await pick(id);
+        const units = parseUsdc(amount);
+        const memo = fundMemo(c.id, units);
+        if (!isSquads(c)) throw new Error(`${c.id} uses the shared vault, which is the agent key itself. Set up its own vault first: pnpm earnest escrow squads ${c.id} --standin`);
+        const from = await balances({ ...c, escrow: { ...c.escrow, custody: undefined, vault: vault().publicKey.toBase58() } });
+        console.log(`The agent key holds ${from.usdc} USDC. ${c.id}'s vault ${c.escrow.vault} gets ${usdcText(units)} USDC with memo "${memo}".`);
+        if (BigInt(Math.round(from.usdc * 1e6)) < units) throw new Error("The agent key holds less than that. Get devnet USDC at https://faucet.circle.com (Solana Devnet) first.");
+        if (!rest.includes("--confirm")) { console.log("Run again with --confirm to send it."); return; }
+        const sig = await fund(c, units, memo);
+        console.log(`Funded: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else if (sub === "squads-refund") {
         // Held money back to the team is beyond the agent's limit: it is a Squads proposal the team and the maker approve.
-        const id = rest.find((x) => !x.startsWith("--"));
+        const id = rest.find((x, i) => !x.startsWith("--") && !["--team-key", "--maker-key"].includes(rest[i - 1]));
         const flag = (n: string) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : undefined; };
         const c = await pick(id);
         if (!isSquads(c)) throw new Error(`${c.id} has no Squads custody. Use: pnpm earnest escrow refund`);
@@ -213,8 +232,9 @@ async function main() {
         if (units <= 0n) { console.log("Nothing was held back. Nothing to refund."); return; }
         if (BigInt(Math.round(b.usdc * 1e6)) < units) throw new Error("The vault holds less than the held share. Fund it before refunding.");
         if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to propose sending ${Number(units) / 1e6} USDC to ${c.team.refundWallet}.`); return; }
-        const teamKey = flag("--team-key") ? loadKeypair(flag("--team-key")!) : null;
-        const makerKey = flag("--maker-key") ? loadKeypair(flag("--maker-key")!) : null;
+        const derived = rest.includes("--standin") ? standinMemberKeys(vault().secretKey, c.id) : null;
+        const teamKey = derived?.team ?? (flag("--team-key") ? loadKeypair(flag("--team-key")!) : null);
+        const makerKey = derived?.maker ?? (flag("--maker-key") ? loadKeypair(flag("--maker-key")!) : null);
         if (!teamKey) throw new Error("A proposal is made by a member of the multisig: pass --team-key <file>. Add --maker-key <file> to approve and execute it with both stand-in keys.");
         const r = await squadsRefundProposal(connection(c.escrow.network), c, teamKey, units, c.team.refundWallet, makerKey ? [teamKey, makerKey] : []);
         for (const s of r.signatures) console.log(`  https://explorer.solana.com/tx/${s}?cluster=devnet`);
@@ -228,6 +248,9 @@ async function main() {
           console.log(`Already open: https://explorer.solana.com/tx/${c.escrow.termsTx}?cluster=devnet (run with --again to write the hash again)`);
           return;
         }
+        // A contract already open on the shared vault stays there; only a first open has to choose Squads or say otherwise.
+        const refusal = c.escrow.termsTx ? null : openRefusal(c, { sharedVault: rest.includes("--shared-vault") });
+        if (refusal) throw new Error(refusal);
         const sig = await writeMemo(c, `earnest:v1 ${c.id} terms sha256=${h}`);
         await store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
@@ -253,7 +276,7 @@ async function main() {
         if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to send ${Number(units) / 1e6} USDC to ${c.team.refundWallet}.`); return; }
         const sig = await pay(c, units, memo, c.team.refundWallet);
         console.log(`Refunded: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
-      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | squads <id> --team-key <file> --maker-key <file> | open [id] | refund [id] [--confirm] | squads-refund <id> --confirm --team-key <file> [--maker-key <file>]");
+      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | squads <id> --standin | --team-key <file> --maker-key <file> | fund <id> <USDC> [--confirm] | open [id] [--shared-vault] | refund [id] [--confirm] | squads-refund <id> --confirm --standin | --team-key <file> [--maker-key <file>]");
       return;
     }
 
@@ -308,7 +331,7 @@ async function main() {
       for (const v of c.venues.cex) console.log(`  ${v.exchangeName.padEnd(10)} spread under ${v.maxSpreadPct}%, ±2% depth at least $${v.minDepthUsd.toLocaleString("en-US")}`);
       if (!c.venues.cex.length) console.log("  no exchange listing with depth, so pool terms only");
       console.log(`  vault      ${c.escrow.vault} (devnet)`);
-      console.log(`\nNext: fund the vault, then pnpm earnest escrow open ${c.id} and pnpm agent`);
+      console.log(`\nNext: pnpm earnest escrow squads ${c.id} --standin (its own Squads vault), pnpm earnest escrow fund ${c.id} <USDC> --confirm, pnpm earnest escrow open ${c.id}, then pnpm agent`);
       return;
     }
 
@@ -338,12 +361,15 @@ async function main() {
   pnpm earnest contract founder-wallet <id> <address>   the wallet whose signature counts as the founder's decision
   pnpm earnest escrow init            make the devnet vault key
   pnpm earnest escrow status [id]     vault SOL and USDC
-  pnpm earnest escrow squads <id> --team-key <file> --maker-key <file> [--daily <USDC>]
-                                      opt-in custody: a Squads multisig of the team and the maker (2 of 2);
-                                      the agent can only pay one day's fee a day, only to the maker
-  pnpm earnest escrow open [id]       write the contract's terms hash on chain
+  pnpm earnest escrow squads <id> --standin | --team-key <file> --maker-key <file> [--daily <USDC>]
+                                      the default custody: the contract's own Squads multisig of the team and
+                                      the maker (2 of 2); the agent can only pay one day's fee a day, only to
+                                      the maker. --standin derives stand-ins' member keys from the agent key
+  pnpm earnest escrow fund <id> <USDC> [--confirm]   send USDC from the agent key into the contract's vault
+  pnpm earnest escrow open [id] [--shared-vault]     write the contract's terms hash on chain; refuses a
+                                      contract without its own Squads vault unless --shared-vault
   pnpm earnest escrow refund [id]     after the term, send what was held back to the team
-  pnpm earnest escrow squads-refund <id> --confirm --team-key <file> [--maker-key <file>]
+  pnpm earnest escrow squads-refund <id> --confirm --standin | --team-key <file> [--maker-key <file>]
                                       the same for Squads custody: a proposal the team and the maker approve
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal

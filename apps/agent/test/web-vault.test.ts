@@ -91,6 +91,19 @@ describe("contractShare", () => {
     );
     expect(contractShare(rows, "EAR-0005")).toEqual({ funded: 20_000_000n, paid: 468_490n, refunded: 1_000n, setAside: 20_000_000n - 468_490n - 1_000n });
   });
+
+  it("counts a deposit without a memo as funding only when the vault is the contract's own", () => {
+    const rows = classify(
+      [row("pay", memoFor("EAR-0006", "2026-12-14", 1, sha)), row("plain", null), row("fund", "earnest:v1 EAR-0006 fund 5usdc")],
+      info({ pay: { signer: VAULT, change: -500_000n }, plain: { signer: STRANGER, change: 3_000_000n }, fund: { signer: STRANGER, change: 5_000_000n } }),
+      [VAULT],
+    );
+    expect(contractShare(rows, "EAR-0006")).toEqual({ funded: 5_000_000n, paid: 500_000n, refunded: 0n, setAside: 4_500_000n });
+    expect(contractShare(rows, "EAR-0006", { ownVault: true })).toEqual({ funded: 8_000_000n, paid: 500_000n, refunded: 0n, setAside: 7_500_000n });
+    // A deposit whose USDC change couldn't be read adds nothing, own vault or not.
+    const unread = classify([row("plain", null)], new Map(), [VAULT]);
+    expect(contractShare(unread, "EAR-0006", { ownVault: true }).funded).toBe(0n);
+  });
 });
 
 describe("reading a transaction", () => {
