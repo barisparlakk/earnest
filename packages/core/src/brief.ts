@@ -106,7 +106,7 @@ export function briefFacts(c: BriefContract, j: DayJudgment): string {
     `Day ${j.day}.`, b.headline, ...b.points, b.next ?? "",
     `Score ${pctOf(j.score)}. Fee ${money(j.dailyFeeUsd)}. Pay ${money(j.payUsd)}. Held ${money(j.heldUsd)}.`,
     ...j.components.map((x) => `${LABEL[x.component]}: ${x.met} met, ${x.excused} excused, ${x.missed} missed hours, score ${pctOf(x.score)}, weight ${pctOf(x.weight)}.`),
-    ...j.breaches.map((x) => `${LABEL[x.component]} on ${x.venueName}: term ${x.component === "spread" ? `${x.threshold}%` : money(x.threshold)}${x.worstValue === null ? "" : `, worst ${x.component === "spread" ? `${Math.round(x.worstValue * 100) / 100}%` : money(x.worstValue)}`}.`),
+    ...j.breaches.map((x) => `${LABEL[x.component]} on ${x.venueName}, ${hh(x.fromHour)} to ${x.toHour === 23 ? "24:00" : hh(x.toHour + 1)} UTC: term ${x.component === "spread" ? `${x.threshold}%` : money(x.threshold)}${x.worstValue === null ? "" : `, worst ${x.component === "spread" ? `${Math.round(x.worstValue * 100) / 100}%` : money(x.worstValue)}`}.`),
     ...j.findings.map((f) => `${f.title}. ${f.detail}`),
   ].filter(Boolean).join("\n");
 }
@@ -137,4 +137,42 @@ export function unsupportedFigures(text: string, facts: string): string[] {
     if (f.endsWith("%")) known.add(`${Math.round(Number(f.slice(0, -1)))}%`);
   }
   return [...new Set(figuresIn(text).filter((f) => !known.has(f)))];
+}
+
+/** Clock times written in `text` ("9:00" and "09:00" are the same), as HH:MM. */
+export function clockTimesIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b([01]?\d|2[0-4]):([0-5]\d)\b/g)) out.push(`${m[1].padStart(2, "0")}:${m[2]}`);
+  return out;
+}
+
+/**
+ * Exchanges and pools a model might name. A reworded text may name only those the facts name, so a model that
+ * puts a breach on the wrong exchange is caught like one that invents a number.
+ */
+export const VENUE_NAMES = [
+  "Binance", "Coinbase", "Bybit", "OKX", "Kraken", "KuCoin", "Gate", "MEXC", "Bitget", "HTX", "Huobi", "Bitfinex",
+  "Bitstamp", "Crypto.com", "Upbit", "Bithumb", "BingX", "LBank", "Phemex", "BitMart", "Poloniex", "Gemini", "Bitvavo",
+  "Raydium", "Orca", "Meteora", "PumpSwap", "Pump.fun", "Jupiter", "Lifinity", "Phoenix", "Uniswap",
+];
+
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The exchange and pool names from VENUE_NAMES that `text` names. Names are matched as written, whole words only. */
+export function venueNamesIn(text: string): string[] {
+  return VENUE_NAMES.filter((n) => new RegExp(`(^|[^A-Za-z0-9])${escapeRe(n)}(?![A-Za-z0-9])`).test(text));
+}
+
+/**
+ * Everything in `text` the facts don't back: amounts and percentages (unsupportedFigures), clock times and
+ * exchange or pool names. Empty means the text states nothing the statement doesn't.
+ */
+export function unsupportedClaims(text: string, facts: string): string[] {
+  const times = new Set(clockTimesIn(facts));
+  const names = new Set(venueNamesIn(facts));
+  return [
+    ...unsupportedFigures(text, facts),
+    ...new Set(clockTimesIn(text).filter((t) => !times.has(t))),
+    ...venueNamesIn(text).filter((n) => !names.has(n)),
+  ];
 }
