@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { asPaid, buildLedger, generatePreview, memoFor, parseMemo, sampleContract, type Settlement } from "@earnest/core";
 import { FileStore, type Stream } from "@earnest/core/store";
 import { settleDue, type Chain } from "../src/settle";
+import { SpendingLimitError } from "../src/squads";
 
 const VAULT = "Vau1t1111111111111111111111111111111111111";
 const contract = sampleContract({ id: "EAR-S", sample: false, escrow: { ...sampleContract().escrow, vault: VAULT } });
@@ -114,6 +115,50 @@ describe("settleDue", () => {
 
   it("refuses to pay with a vault key that isn't the contract's", async () => {
     const { c, paid } = chain({ vaultAddress: () => "SomeoneElse" });
+    expect(await settleDue(store, contract, { chain: c, now: NOW })).toEqual([]);
+    expect(paid).toEqual([]);
+  });
+});
+
+describe("settleDue with Squads custody", () => {
+  const AGENT = "AgentKey11111111111111111111111111111111111";
+  const PDA = "VaultPda1111111111111111111111111111111111";
+  const squadsContract = sampleContract({
+    id: "EAR-SQ", sample: false,
+    escrow: {
+      ...sampleContract().escrow, vault: PDA,
+      custody: { kind: "squads", multisig: "Multisig11111111111111111111111111111111111", vaultIndex: 0, spendingLimit: "Limit1111111111111111111111111111111111111", members: [AGENT], threshold: 2, dailyLimitUnits: "493200" },
+    },
+  });
+
+  beforeEach(async () => {
+    await store.saveContract(squadsContract);
+    for (const [s, rows] of [["samples", samples], ["events", preview.events], ["explanations", preview.explanations], ["founder", preview.founder]] as const) await store.append(squadsContract.id, s, rows);
+  });
+
+  it("lets a spending-limit member pay, with the same memo the keypair path writes", async () => {
+    const { c, paid } = chain({ vaultAddress: () => AGENT });
+    const done = await settleDue(store, squadsContract, { chain: c, now: NOW });
+    expect(paid.length).toBeGreaterThan(0);
+    for (const m of paid) expect(parseMemo(m)).toBeTruthy();
+    expect(done.every((s) => s.status === "confirmed")).toBe(true);
+  });
+
+  it("refuses a key that isn't a member of the contract's spending limit", async () => {
+    const { c, paid } = chain({ vaultAddress: () => PDA });
+    expect(await settleDue(store, squadsContract, { chain: c, now: NOW })).toEqual([]);
+    expect(paid).toEqual([]);
+  });
+
+  it("waits, and records no failure, when the spending limit is used up", async () => {
+    const { c, paid } = chain({ vaultAddress: () => AGENT, pay: async () => { throw new SpendingLimitError("used up"); } });
+    expect(await settleDue(store, squadsContract, { chain: c, now: NOW })).toEqual([]);
+    expect(paid).toEqual([]);
+    expect(((await store.load(squadsContract.id))!.settlements as Settlement[]).filter((s) => s.status === "failed")).toEqual([]);
+  });
+
+  it("still holds a keypair contract to its own vault key, whatever the squads members are", async () => {
+    const { c, paid } = chain({ vaultAddress: () => AGENT });
     expect(await settleDue(store, contract, { chain: c, now: NOW })).toEqual([]);
     expect(paid).toEqual([]);
   });

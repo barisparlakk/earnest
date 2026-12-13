@@ -9,3 +9,6 @@ keys/
 *.log
 .DS_Store
 *.tsbuildinfo
+
+# Throwaway keys the devnet proof makes
+apps/agent/scratch/

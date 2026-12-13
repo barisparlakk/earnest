@@ -2,6 +2,7 @@ import { buildLedger, parseMemo, usdToUnits, type Contract, type FrozenEvidence,
 import type { StoreBackend } from "@earnest/core/store";
 import { balances, paidOnChain, pay, vault } from "./escrow";
 import { log } from "./paths";
+import { SpendingLimitError } from "./squads";
 
 /** What settling needs from the chain. Tests pass their own. */
 export interface Chain {
@@ -29,9 +30,18 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
     catch (e) { log(`${c.id}: still can't record ${owed.length} confirmed payment(s): ${(e as Error).message}. Not paying anything else.`); return []; }
   }
   // A key that isn't this contract's vault can't pay it. Stop before reading the chain or moving anything.
-  if (!opts.dryRun && chain.vaultAddress() !== c.escrow.vault) {
-    log(`${c.id}: the vault key here (${chain.vaultAddress()}) isn't this contract's vault (${c.escrow.vault}). Not paying.`);
-    return [];
+  // With Squads custody the vault is the multisig's PDA, so the key must instead be a member of the spending limit.
+  if (!opts.dryRun) {
+    const key = chain.vaultAddress();
+    if (c.escrow.custody) {
+      if (!c.escrow.custody.members.includes(key)) {
+        log(`${c.id}: the key here (${key}) isn't a spending-limit member of this contract's Squads multisig (${c.escrow.custody.multisig}). Not paying.`);
+        return [];
+      }
+    } else if (key !== c.escrow.vault) {
+      log(`${c.id}: the vault key here (${key}) isn't this contract's vault (${c.escrow.vault}). Not paying.`);
+      return [];
+    }
   }
   const data = await store.load(c.id);
   if (!data) return [];
@@ -91,6 +101,8 @@ export async function settleDue(store: StoreBackend, c: Contract, opts: { dryRun
     try {
       signature = await chain.pay(c, units, d.memo);
     } catch (e) {
+      // The spending limit is a ceiling, not a fault: wait for it instead of recording a failure every round.
+      if (e instanceof SpendingLimitError) { log(`${c.id} ${j.day}: not paid yet. ${e.message}`); continue; }
       const s: Settlement = { ...base, status: "failed", error: String((e as Error).message ?? e).slice(0, 300) };
       await store.append(c.id, "settlements", s);
       done.push(s);

@@ -7,6 +7,7 @@ import {
 } from "@solana/spl-token";
 import { paidBefore, type Contract } from "@earnest/core";
 import { KEYS_DIR, VAULT_FILE, loadKeypair } from "./paths";
+import { isSquads, squadsPay, vaultPdaOf, vaultUsdc } from "./squads";
 
 export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
@@ -33,6 +34,11 @@ export function initVault(): { kp: Keypair; created: boolean } {
 export async function balances(c: Contract) {
   const conn = connection(c.escrow.network);
   const kp = vault();
+  // Squads custody: the USDC is in the multisig's vault PDA. The agent key only pays fees, so its SOL is what counts.
+  if (isSquads(c)) {
+    const { usdc, ata } = await vaultUsdc(conn, c);
+    return { address: c.escrow.vault, sol: (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL, usdc, ata };
+  }
   const mint = new PublicKey(c.escrow.usdcMint);
   const ata = getAssociatedTokenAddressSync(mint, kp.publicKey);
   const sol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
@@ -56,6 +62,8 @@ export async function writeMemo(c: Contract, text: string): Promise<string> {
 export async function pay(c: Contract, units: bigint, memo: string, recipient = c.maker.payoutWallet): Promise<string> {
   const conn = connection(c.escrow.network);
   const kp = vault();
+  // Squads custody: the agent pays through its spending limit, alone, and only up to one day's fee.
+  if (isSquads(c)) return squadsPay(conn, c, kp, units, memo, recipient);
   const mint = new PublicKey(c.escrow.usdcMint);
   const to = new PublicKey(recipient);
   const fromAta = getAssociatedTokenAddressSync(mint, kp.publicKey);
@@ -71,7 +79,11 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
 
 /** A payment this vault already made for the memo's day, if the chain has one: its signature and memo as sent. */
 export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<{ signature: string; memo: string } | undefined> {
-  const history = await connection(c.escrow.network).getSignaturesForAddress(vault().publicKey, { limit: 1000 });
+  // Squads custody: a payment through the spending limit lists the vault PDA among its accounts, writable, so
+  // the vault PDA's history holds every payment (checked in scripts/squads-proof.ts). The agent key signs them
+  // too, but it also signs everything else it does.
+  const address = isSquads(c) ? vaultPdaOf(new PublicKey(c.escrow.custody.multisig), c.escrow.custody.vaultIndex) : vault().publicKey;
+  const history = await connection(c.escrow.network).getSignaturesForAddress(address, { limit: 1000 });
   return paidBefore(history, memo, kind);
 }
 

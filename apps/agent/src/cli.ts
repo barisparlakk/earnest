@@ -1,15 +1,17 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { base58Decode, buildLedger, canonicalJson, contractTerms, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent } from "@earnest/core";
+import { PublicKey } from "@solana/web3.js";
+import { base58Decode, buildLedger, canonicalJson, contractTerms, dailyFeeUsd, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent, type Settlement } from "@earnest/core";
 import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeReading, takeSample } from "./recorder";
-import { balances, initVault, paidOnChain, pay, writeMemo } from "./escrow";
+import { balances, connection, initVault, paidOnChain, pay, vault, writeMemo } from "./escrow";
+import { createSquadsCustody, isSquads, limitState, squadsRefundProposal } from "./squads";
 import { settleDue } from "./settle";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
 import { createBookStandin, createStandin } from "./standin";
-import { DATA_DIR, log } from "./paths";
+import { DATA_DIR, loadKeypair, log } from "./paths";
 
 const store = openStore(DATA_DIR);
 const where = store.kind === "supabase" ? "Supabase" : DATA_DIR;
@@ -146,6 +148,63 @@ async function main() {
       } else if (sub === "status") {
         const c = await pick(rest[0]);
         console.log(await balances(c));
+        if (isSquads(c)) {
+          const l = await limitState(connection(c.escrow.network), c);
+          console.log(`Squads multisig ${c.escrow.custody.multisig}, ${c.escrow.custody.threshold} approvals for anything beyond the limit.`);
+          console.log(`The agent can pay ${Number(l.amount) / 1e6} USDC a day to ${l.destinations.join(", ")}; ${Number(l.remaining) / 1e6} left until ${new Date(l.resetsAt * 1000).toISOString()}.`);
+        }
+      } else if (sub === "squads") {
+        // Opt-in custody: the contract's money moves from "one key the agent holds" to a Squads multisig of the
+        // team and the maker, with a daily spending limit for the agent. Only before the contract has been paid.
+        const id = rest.find((x) => !x.startsWith("--"));
+        const flag = (n: string) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : undefined; };
+        const teamKey = flag("--team-key") ? loadKeypair(flag("--team-key")!) : null;
+        const makerKey = flag("--maker-key") ? loadKeypair(flag("--maker-key")!) : null;
+        if (!id || !teamKey || !makerKey) throw new Error("Usage: pnpm earnest escrow squads <id> --team-key <file> --maker-key <file> [--daily <USDC a day>]\nThe two keys are the team's and the maker's members of the multisig. They are stand-ins' keys: a real team and maker make the multisig in the Squads app.");
+        const c = await pick(id);
+        if (c.escrow.custody) throw new Error(`${c.id} already has Squads custody (${c.escrow.custody.multisig}).`);
+        if (c.escrow.termsTx) throw new Error(`${c.id}'s terms are already on chain (${c.escrow.termsTx}) with the vault in them. Custody can only be set up before escrow open.`);
+        const paid = (await store.read<Settlement>(c.id, "settlements")).filter((s) => s.status === "confirmed" || s.signature);
+        if (paid.length) throw new Error(`${c.id} has already paid ${paid.length} day(s) from the keypair vault. Custody can only change for a contract that was never paid.`);
+        const dailyUnits = flag("--daily") ? BigInt(Math.round(Number(flag("--daily")) * 1e6)) : usdToUnits(c, dailyFeeUsd(c));
+        if (dailyUnits <= 0n) throw new Error("The daily limit must be above zero.");
+        const agent = vault();
+        const made = await createSquadsCustody({
+          conn: connection(c.escrow.network), feePayer: agent, team: teamKey, maker: makerKey, agent: agent.publicKey,
+          mint: new PublicKey(c.escrow.usdcMint), makerPayout: new PublicKey(c.maker.payoutWallet), dailyUnits,
+        });
+        await store.saveContract({ ...c, escrow: { ...c.escrow, vault: made.vault, custody: made.custody } });
+        console.log(`Squads custody for ${c.id}: https://explorer.solana.com/address/${made.custody.multisig}?cluster=devnet`);
+        console.log(`  vault ${made.vault} (hold the USDC; fund its token account)`);
+        console.log(`  the agent (${agent.publicKey.toBase58()}) can pay ${Number(dailyUnits) / 1e6} USDC a day, only to ${c.maker.payoutWallet}`);
+        console.log(`  anything else needs ${made.custody.threshold} of 2 approvals: the team and the maker`);
+        console.log(`Next: fund the vault with USDC, then pnpm earnest escrow open ${c.id}`);
+      } else if (sub === "squads-refund") {
+        // Held money back to the team is beyond the agent's limit: it is a Squads proposal the team and the maker approve.
+        const id = rest.find((x) => !x.startsWith("--"));
+        const flag = (n: string) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : undefined; };
+        const c = await pick(id);
+        if (!isSquads(c)) throw new Error(`${c.id} has no Squads custody. Use: pnpm earnest escrow refund`);
+        const today = dayOf(new Date().toISOString());
+        if (today <= lastDay(c)) throw new Error(`The contract runs until ${lastDay(c)}. Held money can only go back to the team after it ends.`);
+        if (!c.team.refundWallet) throw new Error("The contract has no team refund wallet.");
+        const l = await buildLedger({ ...(await store.load(c.id))!, now: new Date().toISOString() });
+        const waiting = l.days.filter((d) => d.judgment.status === "awaiting_founder" || d.judgment.status === "ready");
+        if (waiting.length) throw new Error(`Settle these days first: ${waiting.map((d) => d.judgment.day).join(", ")}`);
+        const b = await balances(c);
+        const units = usdToUnits(c, l.totals.heldUsd);
+        console.log(`Held over the term: ${l.totals.heldUsd} USD, ${Number(units) / 1e6} USDC. The vault holds ${b.usdc} USDC.`);
+        if (units <= 0n) { console.log("Nothing was held back. Nothing to refund."); return; }
+        if (BigInt(Math.round(b.usdc * 1e6)) < units) throw new Error("The vault holds less than the held share. Fund it before refunding.");
+        if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to propose sending ${Number(units) / 1e6} USDC to ${c.team.refundWallet}.`); return; }
+        const teamKey = flag("--team-key") ? loadKeypair(flag("--team-key")!) : null;
+        const makerKey = flag("--maker-key") ? loadKeypair(flag("--maker-key")!) : null;
+        if (!teamKey) throw new Error("A proposal is made by a member of the multisig: pass --team-key <file>. Add --maker-key <file> to approve and execute it with both stand-in keys.");
+        const r = await squadsRefundProposal(connection(c.escrow.network), c, teamKey, units, c.team.refundWallet, makerKey ? [teamKey, makerKey] : []);
+        for (const s of r.signatures) console.log(`  https://explorer.solana.com/tx/${s}?cluster=devnet`);
+        console.log(r.executed
+          ? `Refunded ${Number(units) / 1e6} USDC to ${c.team.refundWallet}.`
+          : `Proposal ${r.transactionIndex} is waiting. The team and the maker approve it in the Squads app (devnet) on multisig ${r.multisig}.`);
       } else if (sub === "open") {
         const c = await pick(rest.find((x) => !x.startsWith("--")));
         const h = await sha256Hex(canonicalJson(contractTerms(c)));
@@ -157,6 +216,7 @@ async function main() {
         await store.saveContract({ ...c, escrow: { ...c.escrow, termsTx: sig } });
         console.log(`Terms hash written: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
       } else if (sub === "refund") {
+        if (isSquads(await pick(rest.find((x) => !x.startsWith("--"))))) throw new Error("This contract's money is in a Squads multisig. Use: pnpm earnest escrow squads-refund <id> --confirm --team-key <file> [--maker-key <file>]");
         // At the end of the term, what this contract held back goes back to its team. The vault is shared by
         // every contract, so only this contract's held share is sent, never the whole balance.
         const c = await pick(rest.find((x) => !x.startsWith("--")));
@@ -177,7 +237,7 @@ async function main() {
         if (!rest.includes("--confirm")) { console.log(`Run again with --confirm to send ${Number(units) / 1e6} USDC to ${c.team.refundWallet}.`); return; }
         const sig = await pay(c, units, memo, c.team.refundWallet);
         console.log(`Refunded: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
-      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | open [id] | refund [id] [--confirm]");
+      } else throw new Error("Usage: pnpm earnest escrow init | status [id] | squads <id> --team-key <file> --maker-key <file> | open [id] | refund [id] [--confirm] | squads-refund <id> --confirm --team-key <file> [--maker-key <file>]");
       return;
     }
 
@@ -262,8 +322,13 @@ async function main() {
   pnpm earnest contract founder-wallet <id> <address>   the wallet whose signature counts as the founder's decision
   pnpm earnest escrow init            make the devnet vault key
   pnpm earnest escrow status [id]     vault SOL and USDC
+  pnpm earnest escrow squads <id> --team-key <file> --maker-key <file> [--daily <USDC>]
+                                      opt-in custody: a Squads multisig of the team and the maker (2 of 2);
+                                      the agent can only pay one day's fee a day, only to the maker
   pnpm earnest escrow open [id]       write the contract's terms hash on chain
   pnpm earnest escrow refund [id]     after the term, send what was held back to the team
+  pnpm earnest escrow squads-refund <id> --confirm --team-key <file> [--maker-key <file>]
+                                      the same for Squads custody: a proposal the team and the maker approve
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal
   pnpm earnest founder <id> <day> approve_hold|release_full|release_pct <pct> <statement>   the founder's ruling on a held day
