@@ -36,9 +36,9 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
       <AppHeader contractId={v.contract.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="statements" />
       <main className="wrap" style={{ paddingBottom: 80 }}>
         <ContractTitle c={v.contract}>
-          <nav aria-label="Days" style={{ display: "flex", gap: 18 }}>
-            {prev ? <Link className="link" href={`${base}/${prev.judgment.day}`}>{fmtDay(prev.judgment.day, { day: "numeric", month: "short" })}</Link> : <span />}
-            {next && <Link className="link" href={`${base}/${next.judgment.day}`}>{fmtDay(next.judgment.day, { day: "numeric", month: "short" })}</Link>}
+          <nav aria-label="Days" style={{ display: "flex", gap: 18, alignItems: "center" }}>
+            {prev ? <Link className="link" style={{ display: "inline-flex", alignItems: "center", minHeight: 44 }} href={`${base}/${prev.judgment.day}`}>{fmtDay(prev.judgment.day, { day: "numeric", month: "short" })}</Link> : <span />}
+            {next && <Link className="link" style={{ display: "inline-flex", alignItems: "center", minHeight: 44 }} href={`${base}/${next.judgment.day}`}>{fmtDay(next.judgment.day, { day: "numeric", month: "short" })}</Link>}
           </nav>
         </ContractTitle>
         <Statement c={v.contract} d={d} />
