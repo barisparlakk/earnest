@@ -3,10 +3,9 @@ name: Agent
 # The always-on agent: readings every 2 to 9 minutes at random, trade history every 30 minutes,
 # and the day's USDC payment on devnet once a day closes. Each run lasts five and a half hours and
 # queues the next one as it ends, so the agent doesn't depend on GitHub's schedule, which can skip
-# or delay runs. The schedule below is configured, but GitHub has not been seen to fire it: since
-# it was added on 12 December 2026, the repository's history shows no run triggered by it. The
-# self-queue is what keeps the agent running. A newer queued run replaces an older one, which
-# then shows as cancelled. A run that stops within ten minutes queues nothing, so a broken secret
+# or delay runs. The schedule below is configured, but GitHub fires it rarely: the first scheduled run
+# came on 13 December 2026, about 14 hours after it was added. The self-queue is what keeps the agent
+# running. A newer queued run replaces an older one, which then shows as cancelled. A run that stops within ten minutes queues nothing, so a broken secret
 # or a bad commit doesn't loop.
 on:
   schedule:
