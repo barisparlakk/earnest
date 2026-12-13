@@ -53,6 +53,15 @@ function isCrash(c: Contract, s: Sample): boolean {
   return (sol !== null && sol <= lim) || (btc !== null && btc <= lim);
 }
 
+/**
+ * A thin book can go an hour without a trade while the exchange runs fine, so trade age isn't an outage.
+ * The signs are CoinGecko's own: the ticker marked stale, or not fetched from the exchange for too long.
+ */
+function looksDown(c: Contract, s: Sample, r: Sample["cex"][number]): boolean {
+  const fetchAgeMin = r.lastFetchAt ? (Date.parse(s.t) - Date.parse(r.lastFetchAt)) / 60000 : 0;
+  return r.isStale || fetchAgeMin > c.rules.staleMinutes;
+}
+
 function cexPoints(c: Contract, s: Sample, k: CexVenueKpi, crash: boolean): Point[] {
   const r = s.cex.find((x) => x.exchangeId === k.exchangeId);
   const base = { t: s.t, hour: hourOf(s.t), minute: minuteOf(s.t), venue: k.exchangeId, crash, anomaly: !!r?.isAnomaly };
@@ -62,10 +71,7 @@ function cexPoints(c: Contract, s: Sample, k: CexVenueKpi, crash: boolean): Poin
       status: "nodata" as HourStatus, reason: "No ticker returned for this venue", outage: false,
     }));
   }
-  // A thin book can go an hour without a trade while the exchange runs fine, so trade age isn't an outage.
-  // The signs are CoinGecko's own: the ticker marked stale, or not fetched from the exchange for too long.
-  const fetchAgeMin = r.lastFetchAt ? (Date.parse(s.t) - Date.parse(r.lastFetchAt)) / 60000 : 0;
-  const outage = r.isStale || fetchAgeMin > c.rules.staleMinutes;
+  const outage = looksDown(c, s, r);
   const depth = r.depthUpUsd !== null && r.depthDownUsd !== null ? Math.min(r.depthUpUsd, r.depthDownUsd) : null;
   const spreadOk = r.spreadPct !== null && r.spreadPct <= k.maxSpreadPct && !r.isAnomaly;
   const depthOk = depth !== null && depth >= k.minDepthUsd;
@@ -280,57 +286,104 @@ export function judgeDay(input: JudgeInput): DayJudgment {
   });
 
   // 5. Maker explanations, checked against the data before they change anything.
+  // An explanation reaches only the breach it was given for, and only the hours of that breach the maker
+  // named. Inside that window every hour is judged on its own readings, so one stale ticker or one short
+  // dip can't be stretched over hours where nothing happened.
   const explanations = (input.explanations ?? []).filter((e) => e.day === day);
   let graceUsed = 0;
   const graceBefore = input.graceUsedBefore ?? 0;
+  const samplesIn = (h: number) => samples.filter((s) => hourOf(s.t) === h);
+  const half = -Math.abs(c.rules.marketCrashPct) / 2;
   for (const e of explanations) {
-    const window = cells.filter((x) => x.hour >= e.fromHour && x.hour <= e.toHour && (!e.venue || x.venue === e.venue));
-    const missedCells = window.filter((x) => x.status === "missed");
-    const missedHours = new Set(missedCells.map((x) => x.hour)).size;
+    const named = breaches.find((b) => b.id === e.breachId);
+    const targets = named ? [named]
+      : breaches.filter((b) => (!e.venue || b.venue === e.venue) && b.fromHour <= e.toHour && b.toHour >= e.fromHour);
+    const window = targets.flatMap((b) => cells.filter((x) => x.component === b.component && x.venue === b.venue && x.status === "missed"
+      && x.hour >= Math.max(b.fromHour, e.fromHour) && x.hour <= Math.min(b.toHour, e.toHour)));
+    const windowHours = [...new Set(window.map((x) => x.hour))].sort((a, b) => a - b);
+    const excused: HourCell[] = [];
     let accepted = false;
     let why = "";
-    const winSamples = samples.filter((s) => { const h = hourOf(s.t); return h >= e.fromHour && h <= e.toHour; });
-    if (e.category === "exchange_outage") {
-      const venues = e.venue ? c.venues.cex.filter((k) => k.exchangeId === e.venue) : c.venues.cex;
-      const signs = winSamples.flatMap((s) => venues.map((k) => s.cex.find((r) => r.exchangeId === k.exchangeId)))
-        .filter((r) => !r || !r.found || r.isStale);
-      const stale = points.filter((p) => p.outage && p.hour >= e.fromHour && p.hour <= e.toHour && (!e.venue || p.venue === e.venue)).length;
-      accepted = stale + signs.length > 0;
+    if (!window.length) {
+      why = !targets.length
+        ? "There is no breach in those hours for it to explain."
+        : `It names no hour of the breach (${targets.map((b) => `${hh(b.fromHour)}–${hh(b.toHour + 1)}`).join(", ")} UTC), so there is nothing for it to excuse.`;
+    } else if (e.category === "exchange_outage") {
+      // An hour is excused only when the exchange looked down in at least half of that hour's readings,
+      // the same bar an hour has to clear to count as met.
+      const down = (venue: string, h: number) => {
+        const hs = samplesIn(h);
+        const n = hs.filter((s) => { const r = s.cex.find((x) => x.exchangeId === venue); return !r || !r.found || looksDown(c, s, r); }).length;
+        return { n, share: hs.length ? n / hs.length : 0 };
+      };
+      let signs = 0;
+      const fresh: number[] = [];
+      const pool = window.filter((x) => x.component === "pool");
+      for (const x of window.filter((y) => y.component !== "pool")) {
+        const d = down(x.venue, x.hour);
+        signs += d.n;
+        if (d.share >= 0.5) excused.push(x); else fresh.push(x.hour);
+      }
+      accepted = excused.length > 0;
+      const poolNote = pool.length ? " An exchange outage doesn't move liquidity in an onchain pool, so the pool hours stay missed." : "";
       why = accepted
-        ? `CoinGecko data shows the venue degraded in that window (${stale + signs.length} stale or missing readings).`
-        : "CoinGecko showed the exchange trading normally in that window, with fresh tickers, so the outage claim isn't supported.";
+        ? `CoinGecko shows the venue down in at least half the readings of ${hrs(excused.map((x) => x.hour))} UTC (${signs} stale or missing readings), so ${excused.length > 1 ? "those hours are" : "that hour is"} excused.`
+          + (fresh.length ? ` In ${hrs(fresh)} UTC most readings were fresh, so ${fresh.length > 1 ? "they stay" : "it stays"} missed.` : "") + poolNote
+        : pool.length === window.length
+          ? "An exchange outage doesn't move liquidity in an onchain pool, so it can't excuse a pool shortfall."
+          : signs
+            ? `CoinGecko marked the ticker stale or missing in only ${signs} reading${signs > 1 ? "s" : ""}, short of half of any missed hour, so the outage claim doesn't cover the breach.${poolNote}`
+            : `CoinGecko showed the exchange trading normally in that window, with fresh tickers, so the outage claim isn't supported.${poolNote}`;
     } else if (e.category === "market_move") {
-      const half = -Math.abs(c.rules.marketCrashPct) / 2;
-      const moved = winSamples.filter((s) => (s.market.solChange1hPct ?? 0) <= half || (s.market.btcChange1hPct ?? 0) <= half).length;
-      const tokenMoved = winSamples.filter((s) => (s.market.tokenChange1hPct ?? 0) <= half).length;
-      accepted = moved > 0 || tokenMoved > 0;
-      const mine = `${c.token.symbol} itself fell at least ${Math.abs(half)}% within an hour (${tokenMoved} samples)`;
-      why = !accepted
-        ? "The wider market was calm in that window, so a market move doesn't explain the gap."
-        : !tokenMoved
-          ? `SOL or BTC fell at least ${Math.abs(half)}% within an hour during that window (${moved} samples).`
-          : !moved
-            ? `${mine} during that window, while SOL and BTC held steady. A fall in the token lowers the dollar value of a pool position.`
-            : `SOL or BTC fell at least ${Math.abs(half)}% within an hour during that window (${moved} samples), and ${mine}.`;
+      // SOL or BTC falling half the crash limit excuses the hours it fell in. The token's own fall only lowers
+      // what a USD-valued position is worth, so it excuses a depth or pool hour no further short than that fall.
+      const wide: number[] = [];
+      const token: number[] = [];
+      const calm: number[] = [];
+      const deep: number[] = [];
+      let wideSamples = 0;
+      let worst = 0;
+      for (const x of window) {
+        const hs = samplesIn(x.hour);
+        const w = hs.filter((s) => (s.market.solChange1hPct ?? 0) <= half || (s.market.btcChange1hPct ?? 0) <= half).length;
+        const fall = Math.min(0, ...hs.map((s) => s.market.tokenChange1hPct ?? 0));
+        if (w) { wideSamples += w; wide.push(x.hour); excused.push(x); continue; }
+        if (fall > half) { calm.push(x.hour); continue; }
+        if (x.component !== "spread" && x.value !== null && x.value >= x.threshold * (1 + fall / 100)) { token.push(x.hour); excused.push(x); }
+        else { deep.push(x.hour); worst = Math.min(worst, fall); }
+      }
+      accepted = excused.length > 0;
+      const sym = c.token.symbol;
+      const parts: string[] = [];
+      if (wide.length) parts.push(`SOL or BTC fell at least ${Math.abs(half)}% within an hour in ${hrs(wide)} UTC (${wideSamples} samples).`);
+      if (token.length) parts.push(`${sym} itself fell at least ${Math.abs(half)}% within an hour in ${hrs(token)} UTC, while SOL and BTC held steady, and the shortfall was no bigger than that fall. A fall in the token lowers the dollar value of a position.`);
+      if (deep.length) parts.push(`In ${hrs(deep)} UTC ${sym} fell ${round1(Math.abs(worst))}% at most, too little to explain ${deep.length > 1 ? "readings" : "a reading"} that far short${window.some((x) => deep.includes(x.hour) && x.component === "spread") ? ", and a token's own fall doesn't widen the spread" : ""}, so ${deep.length > 1 ? "those hours stay" : "it stays"} missed.`);
+      if (calm.length) parts.push(accepted || deep.length
+        ? `In ${hrs(calm)} UTC the market was calm, so ${calm.length > 1 ? "those hours stay" : "it stays"} missed.`
+        : "The wider market was calm in that window, so a market move doesn't explain the gap.");
+      why = parts.join(" ");
     } else if (e.category === "maintenance") {
       const left = c.rules.graceHoursPerMonth - graceBefore - graceUsed;
-      accepted = missedHours > 0 && missedHours <= left;
+      accepted = windowHours.length <= left;
       why = accepted
-        ? `Counted against the contract's maintenance allowance: ${missedHours} of ${left} remaining grace hours this month.`
-        : `The contract allows ${c.rules.graceHoursPerMonth} grace hours a month and only ${Math.max(0, left)} remain, fewer than the ${missedHours} hours claimed.`;
-      if (accepted) graceUsed += missedHours;
+        ? `Counted against the contract's maintenance allowance: ${windowHours.length} of ${left} remaining grace hours this month.`
+        : `The contract allows ${c.rules.graceHoursPerMonth} grace hours a month and only ${Math.max(0, left)} remain, fewer than the ${windowHours.length} hours claimed.`;
+      if (accepted) { graceUsed += windowHours.length; excused.push(...window); }
     } else {
       accepted = false;
       why = "The contract has no clause that excuses this. The founder can still choose to release the money.";
     }
-    if (accepted) for (const x of missedCells) { x.status = "excused"; x.reason = `Maker's explanation checked out: ${e.statement}`; }
+    for (const x of excused) { x.status = "excused"; x.reason = `Maker's explanation checked out: ${e.statement}`; }
     findings.push({
       kind: accepted ? "explanation_accepted" : "explanation_rejected",
       severity: accepted ? "info" : "warn",
-      hours: range(e.fromHour, e.toHour),
+      hours: windowHours.length ? windowHours : range(e.fromHour, e.toHour),
       title: accepted ? "Maker's explanation accepted" : "Maker's explanation not supported",
       detail: `“${e.statement}” ${why}`,
-      evidence: { category: e.category, callId: e.callId, explanationId: e.id },
+      evidence: {
+        category: e.category, callId: e.callId, explanationId: e.id,
+        ...(accepted ? { excusedHours: [...new Set(excused.map((x) => x.hour))].sort((a, b) => a - b) } : {}),
+      },
     });
   }
 
@@ -418,6 +471,18 @@ function fmtTokens(n: number): string {
   return n >= 1_000_000 ? `${trim(n / 1_000_000)}M` : n >= 1000 ? `${trim(n / 1000)}k` : Math.round(n).toLocaleString("en-US");
 }
 const round1 = (n: number) => Math.round(n * 10) / 10;
+/** Hours as runs: [10, 11, 12, 15] is "10:00–13:00, 15:00–16:00". */
+function hrs(hours: number[]): string {
+  const h = [...new Set(hours)].sort((a, b) => a - b);
+  const runs: string[] = [];
+  for (let i = 0; i < h.length; i++) {
+    let j = i;
+    while (j + 1 < h.length && h[j + 1] === h[j] + 1) j++;
+    runs.push(`${hh(h[i])}–${hh(h[j] + 1)}`);
+    i = j;
+  }
+  return runs.join(", ");
+}
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 export const hh = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
 export function fmtNum(n: number): string {
