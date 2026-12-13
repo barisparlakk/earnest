@@ -12,3 +12,4 @@ keys/
 
 # Throwaway keys the devnet proof makes
 apps/agent/scratch/
+!docs/squads-proof.log
