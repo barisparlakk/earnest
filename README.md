@@ -88,7 +88,7 @@ Wherever the app shows CoinGecko data it credits CoinGecko with its logo, linked
 ## How Solana is used
 
 - **Escrow vault.** The month's fee sits in USDC in a vault on Solana devnet. The agent holds the vault key (`apps/agent/src/escrow.ts`).
-- **Squads custody (opt-in, new contracts).** `pnpm earnest escrow squads <id>` puts a contract's money in a Squads v4 multisig vault instead. The team and the maker are the voting members, 2 of 2. The agent can pay only through a Squads spending limit: one day's fee a day, only to the maker's payout wallet, with the same evidence memo in the same transaction. Refunds and anything above the limit need both members to approve a proposal (`apps/agent/src/squads.ts`).
+- **Squads custody (opt-in, new contracts; not yet run on devnet).** `pnpm earnest escrow squads <id>` sets a contract's money up in a Squads v4 multisig vault instead. The team and the maker are the voting members, 2 of 2. The agent is a third member with no permissions, so it can't propose, vote or execute; it can pay only through a Squads spending limit: one day's fee a day, only to the maker's payout wallet, with the same evidence memo in the same transaction. Refunds and anything above the limit need both members to approve a proposal (`apps/agent/src/squads.ts`). It is tested offline only: the live contracts still use the one-key vault above.
 - **Terms on chain.** When a contract opens, `pnpm earnest escrow open` writes the sha256 of its terms in a memo (`earnest:v1 EAR-0005 terms sha256=…`). Neither side can change the terms quietly afterwards. The terms page links the transaction.
 - **Daily settlement.** Each closed day is paid in one transaction: an SPL token transfer of the earned USDC to the maker, plus a Memo program instruction carrying the day's evidence hash (`earnest:v1 EAR-0001 2026-12-11 pay=8792bps sha256=…`). The payment and its evidence can't be separated. The evidence is saved before the transaction is sent, so it can be checked later even if a liquidity event is indexed late. The payouts page links every transaction on the explorer.
 - **Funding as a Solana Action.** `/api/actions/fund/{id}` builds an unsigned devnet USDC transfer to the vault with an `earnest:v1 <id> fund` memo, for any wallet or Blink client (`/actions.json` maps `/fund/{id}` to it). The payouts page sends the same transaction from the browser wallet.
@@ -147,8 +147,8 @@ Other commands:
 | `pnpm earnest settle [id] [--dry]` | Pay closed days now, or show what would be paid |
 | `pnpm earnest escrow status [id]` | Vault SOL and USDC |
 | `pnpm earnest escrow refund [id] --confirm` | After the term, send what was held back to the team |
-| `pnpm earnest escrow squads <id> --team-key <path> --maker-key <path>` | Before a contract opens, move its custody to a Squads multisig with a daily spending limit for the agent |
-| `pnpm earnest escrow squads-refund <id> --confirm` | On a Squads contract, propose the refund for the team and maker to approve |
+| `pnpm earnest escrow squads <id> --team-key <path> --maker-key <path> [--daily <USDC>]` | Before a contract opens, move its custody to a Squads multisig with a daily spending limit for the agent |
+| `pnpm earnest escrow squads-refund <id> --confirm --team-key <path> [--maker-key <path>]` | On a Squads contract, after the term, propose the refund of held money for the team and maker to approve |
 | `pnpm earnest contract add <file>` | Add a contract saved as JSON from the setup page |
 | `pnpm earnest store check` | Which store is in use, and its rows per contract |
 | `pnpm earnest store push` | Copy everything in `data/` to Supabase. Safe to run again |

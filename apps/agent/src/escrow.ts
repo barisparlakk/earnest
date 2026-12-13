@@ -81,7 +81,7 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
 export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<{ signature: string; memo: string } | undefined> {
   const conn = connection(c.escrow.network);
   // Squads custody: a payment through the spending limit lists the vault PDA among its accounts, writable, so
-  // the vault PDA's history holds every payment (checked in scripts/squads-proof.ts). A day that pays nothing is
+  // the vault PDA's history holds every payment (from the SDK's instruction layout; scripts/squads-proof.ts checks it on devnet). A day that pays nothing is
   // only a memo from the spending-limit member and never touches the vault, so that key's history is read too.
   // The members come from the contract, so no key file is needed to look.
   const addresses = isSquads(c)

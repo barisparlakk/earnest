@@ -17,7 +17,8 @@ import type { Contract } from "@earnest/core";
  * payout wallet and nowhere else. Everything else (a refund, a release above the limit, any change) is a
  * Squads proposal that both voting members approve.
  *
- * What the program does with the limit (SDK IDL and the devnet proof in scripts/squads-proof.ts):
+ * What the program does with the limit, as read from the SDK's IDL and instruction builders (scripts/squads-proof.ts
+ * checks it on devnet once it has been run):
  *  - `members` are multisig members; the use instruction needs only the spender's signature, not the votes.
  *  - `destinations` are wallet owners: for an SPL limit the program derives the token account from the wallet.
  *    An empty list would mean "anywhere", so it is never left empty here.
