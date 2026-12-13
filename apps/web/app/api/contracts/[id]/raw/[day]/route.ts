@@ -25,7 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     body = {
       contractId: id, day, source: "CoinGecko API", readings: rows.slice(0, MAX_ROWS).length,
       ...(rows.length > MAX_ROWS ? { truncated: `Showing the first ${MAX_ROWS} of ${rows.length} readings.` } : {}),
-      ...(rows.length === 0 ? { note: "No raw responses are kept for this day. They are kept with every reading from 13 December 2026 on; earlier readings carry only their rawDigest." } : {}),
+      ...(rows.length === 0 ? { note: "No raw responses are kept for this day. They are kept with every reading from 22:39 UTC on 12 December 2026 on; earlier readings carry only their rawDigest." } : {}),
       records: rows.slice(0, MAX_ROWS),
     };
   }

@@ -158,9 +158,14 @@ export async function verifyRemote(contractId: string, day: string, opts: Remote
   };
 
   // 1. The frozen evidence and its hash.
-  const page = await fetchFn(`${site}/app/contracts/${encodeURIComponent(contractId)}/${day}`);
-  if (!page.ok) throw new Error(`The statement page answered ${page.status}. Is ${contractId} ${day} on ${site}?`);
-  const canonical = extractCanonical(await page.text());
+  // The evidence route serves the exact bytes; older deployments without it still carry them in the statement page.
+  const direct = await fetchFn(`${site}/api/contracts/${encodeURIComponent(contractId)}/evidence/${day}`).catch(() => null);
+  let canonical: string | null = direct?.ok ? await direct.text() : null;
+  if (!canonical) {
+    const page = await fetchFn(`${site}/app/contracts/${encodeURIComponent(contractId)}/${day}`);
+    if (!page.ok) throw new Error(`The statement page answered ${page.status}. Is ${contractId} ${day} on ${site}?`);
+    canonical = extractCanonical(await page.text());
+  }
   if (!canonical) throw new Error("Couldn't find the evidence in the statement page. The sample contract has none, and a day's page may have changed shape.");
   report.evidenceBytes = Buffer.byteLength(canonical, "utf8");
   report.evidenceSha256 = await sha256Hex(canonical);

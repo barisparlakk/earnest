@@ -2,6 +2,7 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import type { Breach } from "@earnest/core";
 import { fmtDay, getView, liveContracts, pct, usd } from "@/lib/data";
+import { missedRunRuling, missedRuns } from "@/lib/ledger";
 
 /** What the landing page shows for one live contract. Plain data, so it can sit in a cache. */
 interface LiveRow {
@@ -45,7 +46,10 @@ async function liveRows(): Promise<LiveRow[]> {
         title: `${c.token.symbol} with ${c.maker.name}`,
         paid: paid ? {
           day: paid.judgment.day, score: paid.judgment.score, payUsd: paid.judgment.payUsd, heldUsd: paid.judgment.heldUsd,
-          reason: paid.judgment.heldUsd > 0 ? reasonFor(paid.judgment.breaches) : null,
+          // A single missed hour is no breach, so fall back to the hour cells for the reason.
+          reason: paid.judgment.heldUsd > 0
+            ? reasonFor(paid.judgment.breaches) ?? (() => { const r = missedRuns(c, paid.judgment).find((x) => x.state === "missed"); return r ? missedRunRuling(r).title : null; })()
+            : null,
           signature: paid.signature!, network: paid.settlement?.network ?? c.escrow.network,
         } : null,
         lastReadingAt: v.lastReadingAt,

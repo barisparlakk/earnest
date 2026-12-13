@@ -71,7 +71,7 @@ describe("matchRaw", () => {
 });
 
 describe("verifyRemote with a fake network", () => {
-  async function setup(opts: { memoSha?: string; rawCalls?: number } = {}) {
+  async function setup(opts: { memoSha?: string; rawCalls?: number; evidenceRoute?: boolean } = {}) {
     const samples = [{ source: "live", t: "2026-12-12T21:00:00.000Z" }, { source: "live", t: "2026-12-12T22:40:00.000Z", rawDigest: await digest(1) }];
     const canonical = canonicalJson({ contract: { id: "EAR-9" }, day: "2026-12-12", samples, version: "earnest-evidence/1" });
     const sha = await sha256Hex(canonical);
@@ -80,6 +80,7 @@ describe("verifyRemote with a fake network", () => {
     const fake: Fetch = async (url) => {
       urls.push(url);
       const json = (v: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(v) });
+      if (url.includes("/evidence/")) return opts.evidenceRoute === false ? { ok: false, status: 404, text: async () => "" } : { ok: true, status: 200, text: async () => canonical };
       if (url.includes("/app/contracts/")) return { ok: true, status: 200, text: async () => pageWith(canonical) };
       if (url.endsWith("/api/mcp")) return json({ result: { content: [{ type: "text", text: JSON.stringify({ evidence: { sha256: sha, frozen: true, signature: "sig1", explorer: "https://explorer.solana.com/tx/sig1?cluster=devnet" } }) }] } });
       if (url.includes("/raw/")) return json({ records: [{ t: samples[1].t, calls: calls(opts.rawCalls ?? 1) }] });
@@ -96,6 +97,13 @@ describe("verifyRemote with a fake network", () => {
     expect(r.raw).toMatchObject({ matched: 1, present: 1, withoutRaw: 1 });
     expect(urls).toContain("https://api.devnet.solana.com");
     expect(formatReport(r)).toContain("hash matches  yes");
+  });
+  it("falls back to the statement page when the site has no evidence route", async () => {
+    const { fake, urls, sha } = await setup({ evidenceRoute: false });
+    const r = await verifyRemote("EAR-9", "2026-12-12", { fetch: fake, site: "https://example.test/" });
+    expect(r.ok).toBe(true);
+    expect(r.evidenceSha256).toBe(sha);
+    expect(urls).toContain("https://example.test/app/contracts/EAR-9/2026-12-12");
   });
   it("fails when the memo on chain carries another hash", async () => {
     const { fake } = await setup({ memoSha: "c".repeat(64) });
