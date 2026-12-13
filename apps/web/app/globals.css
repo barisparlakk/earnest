@@ -263,6 +263,11 @@ details.faq p { margin: 12px 0 0; max-width: 46em; color: var(--ink-2); }
 .cg-credit { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; margin: 0; }
 .cg-credit-link { display: inline-flex; align-items: center; min-height: 44px; }
 .cg-credit-link img { display: block; height: 22px; width: auto; }
+/* The landing page's credit strip: the same credit, larger, on the page's own paper with nothing drawn behind it. */
+.cg-strip { padding-top: 8px; padding-bottom: 8px; }
+.cg-strip .cg-credit { font-size: 17px; gap: 4px 16px; }
+.cg-strip .cg-credit-link img { height: 30px; }
+@media (max-width: 520px) { .cg-strip .cg-credit { font-size: 15px; } .cg-strip .cg-credit-link img { height: 26px; } }
 .footnav a { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* Agent status and the how-to-read note under the hour ledger */
