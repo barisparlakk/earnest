@@ -108,14 +108,19 @@ describe("double-payment check", () => {
 
   it("reads the vault PDA's history for a squads contract, and finds the day's memo there", async () => {
     const asked: string[] = [];
-    vi.spyOn(Connection.prototype, "getSignaturesForAddress").mockImplementation(async (a) => {
-      asked.push(a.toBase58());
-      return [{ signature: "sig-paid", slot: 1, err: null, memo: `[${memo.length}] ${memo}`, blockTime: 0, confirmationStatus: "finalized" }];
-    });
+    const row = { signature: "sig-paid", slot: 1, err: null, memo: `[${memo.length}] ${memo}`, blockTime: 0, confirmationStatus: "finalized" as const };
+    vi.spyOn(Connection.prototype, "getSignaturesForAddress").mockImplementation(async (a) => { asked.push(a.toBase58()); return a.equals(vaultPda) ? [row] : []; });
     const found = await paidOnChain(contract, memo, "daily");
-    expect(asked).toEqual([vaultPda.toBase58()]);
+    expect(asked.sort()).toEqual([vaultPda.toBase58(), agent.toBase58()].sort());
     expect(found).toEqual({ signature: "sig-paid", memo });
     expect(await paidOnChain(contract, memoFor("EAR-SQ", "2026-12-14", 1, "b".repeat(64)), "daily")).toBeUndefined();
+  });
+
+  it("also finds a day that paid nothing, which is only a memo from the agent key and never touches the vault", async () => {
+    const zero = memoFor("EAR-SQ", "2026-12-15", 1, "c".repeat(64));
+    const row = { signature: "sig-zero", slot: 2, err: null, memo: `[${zero.length}] ${zero}`, blockTime: 0, confirmationStatus: "finalized" as const };
+    vi.spyOn(Connection.prototype, "getSignaturesForAddress").mockImplementation(async (a) => (a.equals(vaultPda) ? [] : [row]));
+    expect(await paidOnChain(contract, zero, "daily")).toEqual({ signature: "sig-zero", memo: zero });
   });
 
   it("only squads contracts take that path", () => {

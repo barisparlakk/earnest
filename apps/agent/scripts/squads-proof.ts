@@ -122,23 +122,27 @@ async function main() {
     try { await squadsPay(conn, c, agent, 1n, memoFor("EAR-TEST", "2026-12-14", 1, "a".repeat(64))); }
     catch (e) { if (!(e instanceof SpendingLimitError)) throw e; console.log(`    client says: ${e.message}`); throw e; }
   });
+  // The fee payer pays fees and token-account rent, so a refusal below is the program's and never a lack of SOL.
   const rawUse = (to: PublicKey, amount: number, signer = agent) => sendAndConfirmTransaction(conn, new Transaction().add(
-    createAssociatedTokenAccountIdempotentInstruction(signer.publicKey, getAssociatedTokenAddressSync(mint, to, true), to, mint),
+    createAssociatedTokenAccountIdempotentInstruction(feePayer.publicKey, getAssociatedTokenAddressSync(mint, to, true), to, mint),
     squads.instructions.spendingLimitUse({
       multisigPda: new PublicKey(made.custody.multisig), member: signer.publicKey, spendingLimit: new PublicKey(made.custody.spendingLimit),
       mint, vaultIndex: 0, amount, decimals: 6, destination: to,
     }),
-  ), [signer]);
+  ), [feePayer, signer]);
   await refused("above the limit, sent straight to the program", () => rawUse(maker.publicKey, Number(DAILY) + 1));
   await refused("within the limit but to a wallet that isn't the maker's payout, sent straight to the program", () => rawUse(stranger.publicKey, 1));
   // The next free index, so the program's refusal is about who is asking, not about a wrong number.
   const nextIndex = BigInt((await squads.accounts.Multisig.fromAccountAddress(conn, new PublicKey(made.custody.multisig))).transactionIndex.toString()) + 1n;
   await refused("the agent key making a proposal", async () => sendAndConfirmTransaction(conn, new Transaction().add(
     squads.instructions.vaultTransactionCreate({
-      multisigPda: new PublicKey(made.custody.multisig), transactionIndex: nextIndex, creator: agent.publicKey, vaultIndex: 0, ephemeralSigners: 0,
-      transactionMessage: new TransactionMessage({ payerKey: new PublicKey(made.vault), recentBlockhash: (await conn.getLatestBlockhash()).blockhash, instructions: [] }),
+      multisigPda: new PublicKey(made.custody.multisig), transactionIndex: nextIndex, creator: agent.publicKey, rentPayer: feePayer.publicKey, vaultIndex: 0, ephemeralSigners: 0,
+      transactionMessage: new TransactionMessage({
+        payerKey: new PublicKey(made.vault), recentBlockhash: (await conn.getLatestBlockhash()).blockhash,
+        instructions: [SystemProgram.transfer({ fromPubkey: new PublicKey(made.vault), toPubkey: agent.publicKey, lamports: 1 })],
+      }),
     }),
-  ), [agent]));
+  ), [feePayer, agent]));
   await refused("a stranger's key using the limit", () => rawUse(maker.publicKey, 1, stranger).catch((e) => { throw e; }));
 
   step("7. The double-payment check finds the payment by its memo");

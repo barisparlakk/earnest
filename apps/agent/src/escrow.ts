@@ -79,11 +79,15 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
 
 /** A payment this vault already made for the memo's day, if the chain has one: its signature and memo as sent. */
 export async function paidOnChain(c: Contract, memo: string, kind: "daily" | "release"): Promise<{ signature: string; memo: string } | undefined> {
+  const conn = connection(c.escrow.network);
   // Squads custody: a payment through the spending limit lists the vault PDA among its accounts, writable, so
-  // the vault PDA's history holds every payment (checked in scripts/squads-proof.ts). The agent key signs them
-  // too, but it also signs everything else it does.
-  const address = isSquads(c) ? vaultPdaOf(new PublicKey(c.escrow.custody.multisig), c.escrow.custody.vaultIndex) : vault().publicKey;
-  const history = await connection(c.escrow.network).getSignaturesForAddress(address, { limit: 1000 });
+  // the vault PDA's history holds every payment (checked in scripts/squads-proof.ts). A day that pays nothing is
+  // only a memo from the spending-limit member and never touches the vault, so that key's history is read too.
+  // The members come from the contract, so no key file is needed to look.
+  const addresses = isSquads(c)
+    ? [vaultPdaOf(new PublicKey(c.escrow.custody.multisig), c.escrow.custody.vaultIndex), ...c.escrow.custody.members.map((m) => new PublicKey(m))]
+    : [vault().publicKey];
+  const history = (await Promise.all(addresses.map((a) => conn.getSignaturesForAddress(a, { limit: 1000 })))).flat();
   return paidBefore(history, memo, kind);
 }
 
