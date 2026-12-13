@@ -19,6 +19,7 @@ export function SiteFooter() {
           <Link href="/app/new">Set up a contract</Link>
           <Link href="/makers">For market makers</Link>
           <Link href="/docs">Docs and FAQ</Link>
+          <a href="https://github.com/barisparlakk/earnest" target="_blank" rel="noopener">Source code on GitHub</a>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <p className="small" style={{ margin: 0 }}>

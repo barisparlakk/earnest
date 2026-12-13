@@ -8,6 +8,7 @@ import { FounderSign } from "@/components/app/FounderSign";
 import { fmtDay, viewOr404, pct, usd, type View } from "@/lib/data";
 import { canWrite } from "@/lib/write";
 import { paidFigures, plural } from "@/lib/ledger";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +102,7 @@ export default async function Calls({ params }: { params: Promise<{ id: string }
           {v.calls.length === 0 && <p className="small">No calls yet.</p>}
           <div className="two">{[...v.calls].reverse().map((call) => <Transcript key={call.id} c={c} call={call} />)}</div>
         </section>
+        <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 48 }} />
       </main>
     </>
   );

@@ -4,6 +4,7 @@ import { ContractTitle } from "@/components/app/ContractTitle";
 import { Custody } from "@/components/app/Custody";
 import { viewOr404, pct, usd } from "@/lib/data";
 import { plural } from "@/lib/ledger";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 
 export const dynamic = "force-dynamic";
 
@@ -84,6 +85,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
             </div>
           </section>
         </div>
+        <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 48 }} />
       </main>
     </>
   );

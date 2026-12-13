@@ -6,7 +6,7 @@
  *   paid              The day's USDC went out on chain, or the founder's release did. To both.
  *
  * Built from the judgment alone, like the day brief, so a notice says nothing the statement doesn't. A language model
- * may reword it, and its wording is kept only when every amount and percentage in it is one the facts hold and it
+ * may reword it, and its wording is kept only when every amount, percentage, time and venue in it is one the facts hold and it
  * carries no link of its own. The link to the day and the transaction are added after the wording, never by the model.
  * Pure: the agent decides when to send and where, and records each notice in the store's "notices" stream.
  */

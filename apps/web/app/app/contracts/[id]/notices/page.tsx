@@ -4,6 +4,7 @@ import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { fmtDay, fmtTime, viewOr404, type View } from "@/lib/data";
 import { PARTY_LABEL, minutesLate, noticesOf } from "@/lib/notices";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export default async function Notices({ params, searchParams }: { params: Promis
           <p className="small" style={{ margin: 0 }}>
             {sample
               ? "This is the sample contract: no agent runs on it, so these are the notices the agent would have sent on its generated days."
-              : "Every notice is checked against the day's own figures. When the agent has a Groq key, an open model words it, and its wording is kept only if every amount and percentage in it is one the day's statement holds."}
+              : "Every notice is checked against the day's own figures. When the agent has a Groq key, an open model words it, and its wording is kept only if every amount, percentage, time and exchange or pool in it is one the day's statement holds."}
           </p>
           <p className="small" style={{ margin: 0 }}>
             Follow them in any feed reader, no account needed:{" "}
@@ -89,6 +90,7 @@ export default async function Notices({ params, searchParams }: { params: Promis
             </li>
           ))}
         </ol>
+        <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 48 }} />
       </main>
     </>
   );
