@@ -10,6 +10,8 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
   const v = await viewOr404(id);
   const c = v.contract;
   const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
+  const custody = c.escrow.custody;
+  const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
   return (
     <>
       <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="terms" />
@@ -44,6 +46,13 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
                   c.venues.cex.length ? `Spread ${pct(c.weights.spread, 0)}, depth ${pct(c.weights.depth, 0)}` : "",
                   c.venues.pools.length ? `pool ${pct(c.weights.pool, 0)}` : "",
                 ].filter(Boolean).join(", ").replace(/^p/, "P")}{c.venues.cex.length && c.venues.pools.length ? "" : ", the only terms with venues"}</dd>
+                <dt>Custody</dt>
+                {custody ? (
+                  <dd>
+                    Squads multisig, team and maker {custody.threshold} of 2 (<a className="link" href={`https://explorer.solana.com/address/${custody.multisig}${cluster}`} target="_blank" rel="noreferrer">multisig</a>).
+                    {" "}The agent can pay at most {(Number(custody.dailyLimitUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })} USDC a day, only to the maker (<a className="link" href={`https://explorer.solana.com/address/${custody.spendingLimit}${cluster}`} target="_blank" rel="noreferrer">spending limit</a>).
+                  </dd>
+                ) : <dd>One key held by the agent{c.escrow.network === "devnet" ? " (devnet)" : ""}</dd>}
                 {c.loan && (<><dt>Token loan</dt><dd className="num">{c.loan.amount.toLocaleString("en-US")} {c.token.symbol}, net sales up to {c.loan.maxNetSellPerDay.toLocaleString("en-US")} a day</dd></>)}
               </dl>
             </div>
