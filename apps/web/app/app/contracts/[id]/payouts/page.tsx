@@ -45,11 +45,13 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
           {share && activity?.ok && (
             <>
               <dt>This contract's share of the vault</dt>
-              <dd className="small">
+              {activity.rows.some((r) => r.kind === "unchecked")
+                ? <dd className="small">Not worked out just now: Solana didn't return every transaction, so some payments or deposits may be missing from the sum. Reload in a minute.</dd>
+                : <dd className="small">
                 Funded {usdc(share.funded)} by deposits that name it, paid {usdc(share.paid)}, refunded {usdc(share.refunded)}
                 {share.setAside >= 0n ? `, so ${usdc(share.setAside)} USDC is set aside for it` : `, so what it has been paid comes from deposits that don't name it`}
                 {activity.truncated ? `, from the last ${activity.limit} transactions` : ""}. The vault holds the money of every contract that uses it.
-              </dd>
+              </dd>}
             </>
           )}
         </dl>
@@ -84,7 +86,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
             <>
               {c.retired || c.escrow.network !== "devnet"
                 ? <p className="small" style={{ margin: 0, maxWidth: 640 }}>{c.retired ? "This contract was retired, so it no longer takes funding." : "Funding from this page is for devnet escrows only."}</p>
-                : <FundEscrow contractId={c.id} dailyUsdc={dailyFeeUsd(c) * c.escrow.scale} />}
+                : <FundEscrow contractId={c.id} dailyUsdc={Number(dailyUnits) / 1e6} />}
               <VaultActivity contractId={c.id} vault={c.escrow.vault} network={c.escrow.network} usdcMint={c.escrow.usdcMint} signers={signers} activity={activity ?? undefined} />
             </>
           )}

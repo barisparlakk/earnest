@@ -50,8 +50,13 @@ const USDC_MINT: Record<"devnet" | "mainnet-beta", string> = {
   "mainnet-beta": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
 };
 
-/** How many transactions are opened, newest first: to see who signed each one and which way the vault's USDC went. The rest stay unread. */
-const MAX_OPENED = 50;
+/**
+ * How many transactions are opened to see who signed each one and which way the vault's USDC went, and how many go in one
+ * request (the public devnet RPC limits calls per method every ten seconds). Rows with an Earnest memo are opened first,
+ * because those are the ones the page would otherwise take on trust; the rest stay unread.
+ */
+const MAX_OPENED = 40;
+const BATCH = 20;
 
 /** The vault's latest signatures, newest first. Cached for a minute so a busy page doesn't hammer the RPC. */
 async function signatures(vault: string, network: "devnet" | "mainnet-beta", limit: number): Promise<RpcSignature[]> {
@@ -110,7 +115,7 @@ export function classify(history: RpcSignature[], info: ReadonlyMap<string, TxIn
     }
     if (pay || terms || refund) {
       const what = pay ? "payment" : terms ? "terms" : "refund";
-      if (!seen) { rows.push({ ...base, kind: "unchecked", contractId: null, detail: `A memo for ${named} (${what}); the transaction couldn't be read, so who wrote it is unknown` }); continue; }
+      if (!seen) { rows.push({ ...base, kind: "unchecked", contractId: null, detail: `A memo for ${named} (${what}); the transaction couldn't be read, so who wrote it, and which way the USDC went, are unknown` }); continue; }
       if (!seen.signer || !signers.includes(seen.signer)) {
         rows.push({ ...base, kind: "foreign", contractId: null, detail: `Memo written by someone else${seen.signer ? `: signed by ${short(seen.signer)}` : ""}. It names ${named} (${what}), but the vault didn't write it` });
         continue;
@@ -193,33 +198,38 @@ export function feePayerOf(tx: RpcTransaction | null | undefined): string | null
 
 /**
  * For the newest MAX_OPENED transactions of `history`, who signed each and the change in the vault's USDC.
- * One batched request, so it is a single call however many are opened. A transaction the RPC doesn't return is left
+ * A few batched requests. A transaction the RPC doesn't return is left
  * out, and classify() then can't vouch for its memo or tell which way its USDC went.
  */
 async function txInfos(history: RpcSignature[], vault: string, mint: string, network: "devnet" | "mainnet-beta"): Promise<Map<string, TxInfo>> {
   const out = new Map<string, TxInfo>();
-  const todo = history.filter((t) => !t.err).slice(0, MAX_OPENED);
-  if (!todo.length) return out;
-  try {
-    const res = await fetch(rpcUrl(network), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(todo.map((t, id) => ({
-        jsonrpc: "2.0", id, method: "getTransaction",
-        params: [t.signature, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
-      }))),
-      next: { revalidate: 60 },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return out;
-    const j = (await res.json()) as { id: number; result?: RpcTransaction | null }[];
-    if (!Array.isArray(j)) return out;
-    for (const r of j) {
-      const t = todo[r.id];
-      if (!t || !r.result?.meta) continue;
-      out.set(t.signature, { signer: feePayerOf(r.result), change: usdcChangeOf(r.result, vault, mint) });
-    }
-  } catch { /* the rows stay unchecked */ }
+  const open = history.filter((t) => !t.err);
+  const todo = [...open.filter((t) => t.memo && /earnest:v1 /.test(t.memo)), ...open.filter((t) => !(t.memo && /earnest:v1 /.test(t.memo)))].slice(0, MAX_OPENED);
+  const asked = async (part: RpcSignature[]) => {
+    try {
+      const res = await fetch(rpcUrl(network), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(part.map((t, id) => ({
+          jsonrpc: "2.0", id, method: "getTransaction",
+          params: [t.signature, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
+        }))),
+        next: { revalidate: 60 },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return;
+      const j = (await res.json()) as { id: number; result?: RpcTransaction | null }[];
+      if (!Array.isArray(j)) return;
+      for (const r of j) {
+        const t = part[r.id];
+        if (!t || !r.result?.meta) continue;
+        out.set(t.signature, { signer: feePayerOf(r.result), change: usdcChangeOf(r.result, vault, mint) });
+      }
+    } catch { /* these rows stay unchecked */ }
+  };
+  const parts: RpcSignature[][] = [];
+  for (let i = 0; i < todo.length; i += BATCH) parts.push(todo.slice(i, i + BATCH));
+  await Promise.all(parts.map(asked));
   return out;
 }
 

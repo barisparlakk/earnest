@@ -228,7 +228,8 @@ export function checkChain(tx: ChainTx, f: ChainFacts): ChainCheck[] {
     add("USDC reached the maker's payout wallet", got > 0n && got === -moved, got > 0n ? `${usdcText(got)} reached ${f.payout} (the payout wallet on the contract's page)` : `no USDC reached ${f.payout}, the payout wallet on the contract's page`);
   } else {
     const gainers = [...new Set((tx.meta?.postTokenBalances ?? []).filter((b) => b.mint === f.mint && b.owner && b.owner !== f.vault && usdcChange(tx, b.owner, f.mint) > 0n).map((b) => b.owner!))];
-    add("USDC reached the maker's payout wallet", gainers.length > 0, `couldn't read the payout wallet from the contract's page; the USDC reached ${gainers.join(", ") || "nobody"}, which this check can't compare with the contract`);
+    // Without the contract's payout wallet there is nothing to compare the receiver with, so this does not pass.
+    add("USDC reached the maker's payout wallet", false, `couldn't read the payout wallet from the contract's page, so the receiver can't be checked; the USDC reached ${gainers.join(", ") || "nobody"}`);
   }
   const sent = -moved;
   if (f.listedUnits !== null) {

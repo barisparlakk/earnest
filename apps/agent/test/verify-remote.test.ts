@@ -125,9 +125,10 @@ describe("checkChain", () => {
   it("accepts a Squads payment: the agent member pays the fee and the vault PDA's USDC leaves", () => {
     expect(failed(checkChain(paymentTx({ payer: "AgentMember" }), facts))).toEqual([]);
   });
-  it("says it can't compare the receiver when the contract page gave no payout wallet", () => {
-    const c = checkChain(paymentTx(), { ...facts, payout: null });
-    expect(c.find((x) => x.name === "USDC reached the maker's payout wallet")!.detail).toContain("couldn't read the payout wallet");
+  it("fails, rather than passes, when the contract page gave no payout wallet to compare the receiver with", () => {
+    const c = checkChain(paymentTx(), { ...facts, payout: null }).find((x) => x.name === "USDC reached the maker's payout wallet")!;
+    expect(c.ok).toBe(false);
+    expect(c.detail).toContain("couldn't read the payout wallet");
   });
 });
 

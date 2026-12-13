@@ -48,9 +48,12 @@ export async function VaultActivity(
 
 function Body({ rows, contractId, network }: { rows: VaultRow[]; contractId: string; network: string }) {
   const mine = rows.filter((r) => r.contractId === contractId);
-  const unexplained = rows.filter((r) => r.kind === "nomemo");
-  const harmless = rows.filter((r) => r.kind === "deposit" || r.kind === "other" || r.kind === "foreign" || r.kind === "unchecked");
-  const others = rows.filter((r) => r.contractId !== contractId && r.kind !== "nomemo" && !harmless.includes(r));
+  // A memo someone else wrote on a transaction that took USDC out of the vault (or whose USDC change is unknown) is as unexplained as one with no memo.
+  const leaked = (r: VaultRow) => r.kind === "foreign" && (r.vaultUnits === null || BigInt(r.vaultUnits) < 0n);
+  const unexplained = rows.filter((r) => r.kind === "nomemo" || leaked(r));
+  const unchecked = rows.filter((r) => r.kind === "unchecked");
+  const harmless = rows.filter((r) => r.kind === "deposit" || r.kind === "other" || (r.kind === "foreign" && !leaked(r)));
+  const others = rows.filter((r) => r.contractId !== contractId && r.kind !== "nomemo" && r.kind !== "unchecked" && !unexplained.includes(r) && !harmless.includes(r));
   return (
     <>
       <h3 style={{ margin: "10px 0 0", fontSize: 16, fontWeight: 560 }}>{contractId}</h3>
@@ -58,13 +61,23 @@ function Body({ rows, contractId, network }: { rows: VaultRow[]; contractId: str
         ? <p className="small" style={{ margin: 0 }}>Nothing in the vault's last 50 transactions names this contract yet.</p>
         : <TableScroll label={`Vault transactions for ${contractId}`}><table className="plain"><Head /><Rows rows={mine} network={network} /></table></TableScroll>}
 
-      <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>USDC out of the vault with no Earnest memo</h3>
+      <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>USDC out of the vault that Earnest didn\u2019t write</h3>
       {unexplained.length === 0
-        ? <p className="small" style={{ margin: 0 }}>None. No transaction in this list took USDC out without an Earnest memo.</p>
+        ? <p className="small" style={{ margin: 0 }}>None. No transaction in this list took USDC out without an Earnest memo written by the vault.</p>
         : <>
-            <p style={{ margin: 0, fontSize: 15 }}>These have no Earnest memo, so nothing says what they were for. Where one took USDC out of the vault, that money is unexplained.</p>
-            <TableScroll label="Vault transactions that took USDC out without an Earnest memo"><table className="plain"><Head /><Rows rows={unexplained} network={network} mark /></table></TableScroll>
+            <p style={{ margin: 0, fontSize: 15 }}>These have no Earnest memo from the vault, so nothing it wrote says what they were for. Where one took USDC out of the vault, that money is unexplained.</p>
+            <TableScroll label="Vault transactions that took USDC out without an Earnest memo from the vault"><table className="plain"><Head /><Rows rows={unexplained} network={network} mark /></table></TableScroll>
           </>}
+
+      {unchecked.length > 0 && (
+        <>
+          <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>Transactions that couldn't be read</h3>
+          <p style={{ margin: 0, fontSize: 15, maxWidth: 640 }}>
+            {unchecked.length === 1 ? "This transaction carries" : "These transactions carry"} a memo that looks like Earnest's, but Solana didn't return {unchecked.length === 1 ? "it" : "them"} just now. Who wrote the memo, and which way the USDC went, are unknown, so {unchecked.length === 1 ? "it isn't" : "they aren't"} counted as a payment. Reload in a minute.
+          </p>
+          <TableScroll label="Vault transactions that couldn't be read"><table className="plain"><Head /><Rows rows={unchecked} network={network} /></table></TableScroll>
+        </>
+      )}
 
       {harmless.length > 0 && (
         <>
