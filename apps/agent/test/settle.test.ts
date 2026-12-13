@@ -100,12 +100,13 @@ describe("settleDue", () => {
     // A recomputed pay that's higher, with no new founder decision, moves nothing.
     const data = (await store.load(contract.id))!;
     const held = (await buildLedger({ ...data, now: NOW })).days.find((d) => d.judgment.heldUsd > 0)!;
-    const lowered = (data.settlements as Settlement[]).filter((s) => s.day === held.judgment.day).map((s) => ({ ...s, at: "2026-12-12T23:59:59Z", payUsd: s.payUsd - 50 }));
+    // Settlements carry the wall-clock time they were made, so the times here follow the clock too.
+    const lowered = (data.settlements as Settlement[]).filter((s) => s.day === held.judgment.day).map((s) => ({ ...s, at: new Date().toISOString(), payUsd: s.payUsd - 50 }));
     await store.append(contract.id, "settlements", lowered);
     await settleDue(store, contract, { chain: c, now: NOW });
     expect(paid.length).toBe(first);
     // The founder releases the rest afterwards: one top-up.
-    await store.append(contract.id, "founder", { id: "fd-late", contractId: contract.id, day: held.judgment.day, at: "2026-12-13T00:10:00Z", choice: "release_full", statement: "Release it." });
+    await store.append(contract.id, "founder", { id: "fd-late", contractId: contract.id, day: held.judgment.day, at: new Date(Date.now() + 60_000).toISOString(), choice: "release_full", statement: "Release it." });
     await settleDue(store, contract, { chain: c, now: NOW });
     expect(paid.length).toBe(first + 1);
     expect(paid.at(-1)).toContain(` ${held.judgment.day} pay=10000bps`);
