@@ -1,6 +1,6 @@
 import { TableScroll } from "@/components/TableScroll";
 import { fmtTime, short } from "@/lib/data";
-import { KIND_LABEL, vaultActivity, type VaultRow } from "@/lib/solana";
+import { KIND_LABEL, vaultActivity, type VaultActivityResult, type VaultRow } from "@/lib/solana";
 
 function Rows({ rows, network, mark, withContract }: { rows: VaultRow[]; network: string; mark?: boolean; withContract?: boolean }) {
   const cluster = network === "devnet" ? "?cluster=devnet" : "";
@@ -23,14 +23,21 @@ const Head = ({ contract }: { contract?: boolean }) => (
   <thead><tr><th>Time</th><th>What it is</th>{contract && <th>Contract</th>}<th>Detail</th><th>Transaction</th></tr></thead>
 );
 
-/** Everything the vault did on Solana lately, read from the chain and sorted by what its memo says. */
-export async function VaultActivity({ contractId, vault, network, usdcMint }: { contractId: string; vault: string; network: "devnet" | "mainnet-beta"; usdcMint?: string }) {
-  const res = await vaultActivity(vault, network, 50, usdcMint);
+/**
+ * Everything the vault did on Solana lately, read from the chain and sorted by what its memo says, and by who wrote it.
+ * Pass `activity` when the page has read it already (it needs the same rows); otherwise this reads it.
+ * `signers` are the keys whose memos count as the vault's own: the vault itself, or a Squads vault's spending-limit members.
+ */
+export async function VaultActivity(
+  { contractId, vault, network, usdcMint, signers, activity }:
+  { contractId: string; vault: string; network: "devnet" | "mainnet-beta"; usdcMint?: string; signers?: string[]; activity?: VaultActivityResult },
+) {
+  const res = activity ?? await vaultActivity(vault, network, 50, usdcMint, signers);
   return (
     <section aria-labelledby="vault-h" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <h2 id="vault-h" className="h3">On the chain</h2>
       <p className="small" style={{ margin: 0, maxWidth: 640 }}>
-        The vault's last 50 transactions, read from Solana and sorted by their memo. Every payment out of the vault should carry an Earnest memo that names its contract and day. A transaction without one is sorted by whether it moved USDC in or out.
+        The vault's last 50 transactions, read from Solana and sorted by their memo. Every payment out of the vault should carry an Earnest memo that names its contract and day, written by the vault itself. Anyone can attach a memo to a transfer, so a memo someone else wrote is listed apart. A transaction without a memo is sorted by whether it moved USDC in or out.
       </p>
       {!res.ok && <p style={{ margin: 0, fontSize: 15 }}>Couldn't read the vault from Solana just now. Reload in a minute, or <a className="link" href={`https://explorer.solana.com/address/${vault}${network === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">open the vault on Solana Explorer</a>.</p>}
       {res.ok && res.rows.length === 0 && <p style={{ margin: 0, fontSize: 15 }}>The vault has no transactions yet. Funding it is the first.</p>}
@@ -42,7 +49,7 @@ export async function VaultActivity({ contractId, vault, network, usdcMint }: { 
 function Body({ rows, contractId, network }: { rows: VaultRow[]; contractId: string; network: string }) {
   const mine = rows.filter((r) => r.contractId === contractId);
   const unexplained = rows.filter((r) => r.kind === "nomemo");
-  const harmless = rows.filter((r) => r.kind === "deposit" || r.kind === "other");
+  const harmless = rows.filter((r) => r.kind === "deposit" || r.kind === "other" || r.kind === "foreign" || r.kind === "unchecked");
   const others = rows.filter((r) => r.contractId !== contractId && r.kind !== "nomemo" && !harmless.includes(r));
   return (
     <>
@@ -61,9 +68,9 @@ function Body({ rows, contractId, network }: { rows: VaultRow[]; contractId: str
 
       {harmless.length > 0 && (
         <>
-          <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>Other transactions with no Earnest memo</h3>
-          <p className="small" style={{ margin: 0, maxWidth: 640 }}>Plain deposits, such as someone funding the vault, and transactions that left its USDC alone. None of them took money out.</p>
-          <TableScroll label="Vault deposits and other transactions without an Earnest memo"><table className="plain"><Head /><Rows rows={harmless} network={network} /></table></TableScroll>
+          <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>Other transactions</h3>
+          <p className="small" style={{ margin: 0, maxWidth: 640 }}>Plain deposits, such as someone funding the vault, transactions that left its USDC alone, and memos written by someone other than the vault. None of them took money out, and none of them counts as a payment.</p>
+          <TableScroll label="Vault deposits, other transactions and memos written by someone else"><table className="plain"><Head /><Rows rows={harmless} network={network} /></table></TableScroll>
         </>
       )}
 

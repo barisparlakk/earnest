@@ -17,8 +17,11 @@ export function rpcUrl(network: "devnet" | "mainnet-beta" = "devnet"): string {
 /**
  * `nomemo` is a transaction with no Earnest memo that took USDC out of the vault, or whose USDC change couldn't be read.
  * `deposit` is one with no Earnest memo that only put USDC in, and `other` one that left the vault's USDC alone.
+ * `foreign` is a transaction with an Earnest-looking memo for terms, a payment or a refund that the vault (or, for a
+ * Squads vault, its spending-limit member) didn't sign: anyone can attach such a memo to a transfer, so it is nobody's
+ * record. `unchecked` is one with such a memo whose transaction couldn't be read, so who signed it is unknown.
  */
-export type TxKind = "terms" | "daily" | "release" | "refund" | "funding" | "failed" | "nomemo" | "deposit" | "other";
+export type TxKind = "terms" | "daily" | "release" | "refund" | "funding" | "failed" | "nomemo" | "deposit" | "other" | "foreign" | "unchecked";
 
 export interface VaultRow {
   signature: string;
@@ -30,7 +33,14 @@ export interface VaultRow {
   /** The day a payment is for, or what a funding or refund amounts to, in a few words. */
   detail: string;
   memo: string | null;
+  /** Who signed and paid for the transaction, when it could be read. */
+  signer: string | null;
+  /** The change in the vault's USDC in base units, as a signed decimal string, when it could be read. */
+  vaultUnits: string | null;
 }
+
+/** What opening a transaction showed: who signed it and paid its fee, and how the vault's USDC changed. */
+export interface TxInfo { signer: string | null; change: bigint | null }
 
 interface RpcSignature { signature: string; blockTime?: number | null; err: unknown; memo?: string | null }
 
@@ -40,8 +50,8 @@ const USDC_MINT: Record<"devnet" | "mainnet-beta", string> = {
   "mainnet-beta": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
 };
 
-/** How many memo-less transactions are opened to see which way their USDC went. Newer ones first; the rest stay unread. */
-const MAX_OPENED = 25;
+/** How many transactions are opened, newest first: to see who signed each one and which way the vault's USDC went. The rest stay unread. */
+const MAX_OPENED = 50;
 
 /** The vault's latest signatures, newest first. Cached for a minute so a busy page doesn't hammer the RPC. */
 async function signatures(vault: string, network: "devnet" | "mainnet-beta", limit: number): Promise<RpcSignature[]> {
@@ -68,21 +78,45 @@ const FUND = /earnest:v1 (\S+) fund (\d+(?:\.\d+)?)usdc/;
  * the same contract and day is a release (a top-up after a founder decision). That needs the earlier payment to
  * be in the list, so a release whose daily payment fell off the end of it shows as a daily payment.
  *
- * A transaction with no Earnest memo is sorted by `usdcChange` (signature to the change in the vault's USDC, in
- * base units): more USDC is a deposit, less is the one worth a warning, none is something else. With no entry for
- * it, which way the money went is unknown, and it keeps the warning.
+ * A memo is free text, so a row is only Earnest's own if the vault wrote it. `info` (signature to what opening the
+ * transaction showed) says who signed; terms, payments and refunds count only when the signer is in `signers` (the
+ * vault, or for a Squads vault the spending-limit member). Anyone else's memo is "foreign" and takes no part in the
+ * daily-or-release count. A funding row counts only if USDC really arrived, and says how much.
+ *
+ * A transaction with no Earnest memo is sorted by the change in the vault's USDC: more is a deposit, less is the one
+ * worth a warning, none is something else. With no entry for it, which way the money went is unknown, and it keeps
+ * the warning.
  */
-export function classify(history: RpcSignature[], usdcChange: ReadonlyMap<string, bigint> = new Map()): VaultRow[] {
+export function classify(history: RpcSignature[], info: ReadonlyMap<string, TxInfo> = new Map(), signers: readonly string[] = []): VaultRow[] {
   const paid = new Set<string>();
   const rows: VaultRow[] = [];
   for (const t of [...history].reverse()) {
     const memo = t.memo ?? null;
-    const base = { signature: t.signature, at: t.blockTime ? new Date(t.blockTime * 1000).toISOString() : null, memo };
+    const seen = info.get(t.signature);
+    const delta = seen?.change ?? undefined;
+    const base = {
+      signature: t.signature, at: t.blockTime ? new Date(t.blockTime * 1000).toISOString() : null, memo,
+      signer: seen?.signer ?? null, vaultUnits: delta === undefined ? null : delta.toString(),
+    };
     const fund = memo?.match(FUND), pay = memo?.match(PAY), terms = memo?.match(TERMS), refund = memo?.match(REFUND);
     const named = (fund ?? pay ?? terms ?? refund)?.[1] ?? null;
     if (t.err) { rows.push({ ...base, kind: "failed", contractId: named, detail: "The transaction failed, so no money moved." }); continue; }
-    if (fund) rows.push({ ...base, kind: "funding", contractId: fund[1], detail: `${fund[2]} USDC added` });
-    else if (pay) {
+    if (fund) {
+      // The memo's amount is only what the sender wrote. What the vault received is what counts.
+      if (!seen || delta === undefined) rows.push({ ...base, kind: "unchecked", contractId: null, detail: `A funding memo for ${fund[1]}; the transaction couldn't be read, so how much USDC arrived is unknown` });
+      else if (delta > 0n) rows.push({ ...base, kind: "funding", contractId: fund[1], detail: `${usdc(delta)} USDC added${Math.round(Number(fund[2]) * 10 ** USDC_DECIMALS) === Number(delta) ? "" : `; the memo says ${fund[2]}`}` });
+      else rows.push({ ...base, kind: "other", contractId: null, detail: `A memo that says ${fund[2]} USDC was added to ${fund[1]}, but no USDC arrived in the vault` });
+      continue;
+    }
+    if (pay || terms || refund) {
+      const what = pay ? "payment" : terms ? "terms" : "refund";
+      if (!seen) { rows.push({ ...base, kind: "unchecked", contractId: null, detail: `A memo for ${named} (${what}); the transaction couldn't be read, so who wrote it is unknown` }); continue; }
+      if (!seen.signer || !signers.includes(seen.signer)) {
+        rows.push({ ...base, kind: "foreign", contractId: null, detail: `Memo written by someone else${seen.signer ? `: signed by ${short(seen.signer)}` : ""}. It names ${named} (${what}), but the vault didn't write it` });
+        continue;
+      }
+    }
+    if (pay) {
       const key = `${pay[1]} ${pay[2]}`;
       const again = paid.has(key);
       paid.add(key);
@@ -90,26 +124,52 @@ export function classify(history: RpcSignature[], usdcChange: ReadonlyMap<string
     }
     else if (terms) rows.push({ ...base, kind: "terms", contractId: terms[1], detail: "Terms hash written" });
     else if (refund) rows.push({ ...base, kind: "refund", contractId: refund[1], detail: `Held share returned (${refund[2]})` });
-    else {
-      const delta = usdcChange.get(t.signature);
-      if (delta === undefined) rows.push({ ...base, kind: "nomemo", contractId: null, detail: `${memo ? "A memo that is not Earnest's" : "No memo"}; which way the USDC went couldn't be read` });
-      else if (delta > 0n) rows.push({ ...base, kind: "deposit", contractId: null, detail: `${usdc(delta)} USDC received${memo ? ", with a memo that is not Earnest's" : ""}` });
-      else if (delta < 0n) rows.push({ ...base, kind: "nomemo", contractId: null, detail: `${usdc(-delta)} USDC left the vault${memo ? ", with a memo that is not Earnest's" : ""}` });
-      else rows.push({ ...base, kind: "other", contractId: null, detail: `The vault's USDC didn't change${memo ? ", and the memo is not Earnest's" : ""}` });
-    }
+    else if (delta === undefined) rows.push({ ...base, kind: "nomemo", contractId: null, detail: `${memo ? "A memo that is not Earnest's" : "No memo"}; which way the USDC went couldn't be read` });
+    else if (delta > 0n) rows.push({ ...base, kind: "deposit", contractId: null, detail: `${usdc(delta)} USDC received${memo ? ", with a memo that is not Earnest's" : ""}` });
+    else if (delta < 0n) rows.push({ ...base, kind: "nomemo", contractId: null, detail: `${usdc(-delta)} USDC left the vault${memo ? ", with a memo that is not Earnest's" : ""}` });
+    else rows.push({ ...base, kind: "other", contractId: null, detail: `The vault's USDC didn't change${memo ? ", and the memo is not Earnest's" : ""}` });
   }
   return rows.reverse();
 }
 
+/** An address as its first and last few characters, enough to tell two apart. */
+function short(a: string): string {
+  return a.length > 11 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
+}
+
+/** What one contract's rows say about its share of the vault, in base units. `setAside` is funded less paid out and refunded. */
+export interface ContractShare { funded: bigint; paid: bigint; refunded: bigint; setAside: bigint }
+
+/**
+ * The contract's share of a vault that several contracts use, read from the rows: USDC that arrived with its funding
+ * memo, and USDC that left in payments and refunds the vault itself wrote for it. Only what is in `rows` counts,
+ * and a row whose USDC change couldn't be read adds nothing.
+ */
+export function contractShare(rows: readonly VaultRow[], contractId: string): ContractShare {
+  let funded = 0n, paid = 0n, refunded = 0n;
+  for (const r of rows) {
+    if (r.contractId !== contractId || r.vaultUnits === null) continue;
+    const units = BigInt(r.vaultUnits);
+    if (r.kind === "funding" && units > 0n) funded += units;
+    else if ((r.kind === "daily" || r.kind === "release") && units < 0n) paid += -units;
+    else if (r.kind === "refund" && units < 0n) refunded += -units;
+  }
+  return { funded, paid, refunded, setAside: funded - paid - refunded };
+}
+
 /** Base units of USDC as a plain number of dollars: 20000000n is "20", 1500000n is "1.5". */
-function usdc(units: bigint): string {
+export function usdc(units: bigint): string {
+  if (units < 0n) return `-${usdc(-units)}`;
   const whole = units / 10n ** BigInt(USDC_DECIMALS);
   const frac = (units % 10n ** BigInt(USDC_DECIMALS)).toString().padStart(USDC_DECIMALS, "0").replace(/0+$/, "");
   return `${whole.toLocaleString("en-US")}${frac ? `.${frac}` : ""}`;
 }
 
 interface TokenBalance { owner?: string; mint?: string; uiTokenAmount?: { amount?: string } }
-interface RpcTransaction { meta?: { err: unknown; preTokenBalances?: TokenBalance[] | null; postTokenBalances?: TokenBalance[] | null } | null }
+interface RpcTransaction {
+  transaction?: { message?: { accountKeys?: ({ pubkey?: string; signer?: boolean } | string)[] } };
+  meta?: { err: unknown; preTokenBalances?: TokenBalance[] | null; postTokenBalances?: TokenBalance[] | null } | null;
+}
 
 /**
  * The change in what `vault` holds of `mint`, from a transaction's token balances before and after. An account the
@@ -124,16 +184,21 @@ export function usdcChangeOf(tx: RpcTransaction | null | undefined, vault: strin
   return held(meta.postTokenBalances) - held(meta.preTokenBalances);
 }
 
+/** Who paid the transaction's fee, if that account signed it: the first account key. Null if the cluster gave no keys. */
+export function feePayerOf(tx: RpcTransaction | null | undefined): string | null {
+  const first = tx?.transaction?.message?.accountKeys?.[0];
+  if (!first || typeof first === "string") return null;
+  return first.signer && first.pubkey ? first.pubkey : null;
+}
+
 /**
- * For the memo-less transactions among `history` (newest MAX_OPENED of them), the change in the vault's USDC.
+ * For the newest MAX_OPENED transactions of `history`, who signed each and the change in the vault's USDC.
  * One batched request, so it is a single call however many are opened. A transaction the RPC doesn't return is left
- * out, and classify() then treats its direction as unknown.
+ * out, and classify() then can't vouch for its memo or tell which way its USDC went.
  */
-async function usdcChanges(history: RpcSignature[], vault: string, mint: string, network: "devnet" | "mainnet-beta"): Promise<Map<string, bigint>> {
-  const out = new Map<string, bigint>();
-  const todo = history
-    .filter((t) => !t.err && !(t.memo && /earnest:v1 /.test(t.memo)))
-    .slice(0, MAX_OPENED);
+async function txInfos(history: RpcSignature[], vault: string, mint: string, network: "devnet" | "mainnet-beta"): Promise<Map<string, TxInfo>> {
+  const out = new Map<string, TxInfo>();
+  const todo = history.filter((t) => !t.err).slice(0, MAX_OPENED);
   if (!todo.length) return out;
   try {
     const res = await fetch(rpcUrl(network), {
@@ -151,18 +216,26 @@ async function usdcChanges(history: RpcSignature[], vault: string, mint: string,
     if (!Array.isArray(j)) return out;
     for (const r of j) {
       const t = todo[r.id];
-      const change = t ? usdcChangeOf(r.result, vault, mint) : null;
-      if (t && change !== null) out.set(t.signature, change);
+      if (!t || !r.result?.meta) continue;
+      out.set(t.signature, { signer: feePayerOf(r.result), change: usdcChangeOf(r.result, vault, mint) });
     }
-  } catch { /* the rows stay as "couldn't be read" */ }
+  } catch { /* the rows stay unchecked */ }
   return out;
 }
 
-/** The vault's latest transactions, sorted. `ok: false` when Solana couldn't be read; it never throws. */
-export async function vaultActivity(vault: string, network: "devnet" | "mainnet-beta", limit = 50, usdcMint = USDC_MINT[network]): Promise<{ ok: true; rows: VaultRow[] } | { ok: false }> {
+export type VaultActivityResult = { ok: true; rows: VaultRow[]; /** How many transactions were asked for, and whether the history reached that many (so there may be older ones unread). */ limit: number; truncated: boolean } | { ok: false };
+
+/**
+ * The vault's latest transactions, sorted. `ok: false` when Solana couldn't be read; it never throws.
+ * `signers` are the keys whose memos count as Earnest's own: the vault itself unless the money is in a Squads vault, where
+ * the vault is a program-owned account that never signs and the spending-limit members do.
+ */
+export async function vaultActivity(
+  vault: string, network: "devnet" | "mainnet-beta", limit = 50, usdcMint = USDC_MINT[network], signers: readonly string[] = [vault],
+): Promise<VaultActivityResult> {
   try {
     const history = await signatures(vault, network, limit);
-    return { ok: true, rows: classify(history, await usdcChanges(history, vault, usdcMint, network)) };
+    return { ok: true, rows: classify(history, await txInfos(history, vault, usdcMint, network), signers), limit, truncated: history.length >= limit };
   } catch {
     return { ok: false };
   }
@@ -178,6 +251,8 @@ export const KIND_LABEL: Record<TxKind, string> = {
   nomemo: "No Earnest memo",
   deposit: "Deposit without a memo",
   other: "Other",
+  foreign: "Memo written by someone else",
+  unchecked: "Memo not checked",
 };
 
 /** Headers every Solana Actions response carries, errors included, so Blink clients on other origins can read it. */

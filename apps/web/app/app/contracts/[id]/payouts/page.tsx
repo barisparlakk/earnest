@@ -4,8 +4,9 @@ import { ContractTitle } from "@/components/app/ContractTitle";
 import { TableScroll } from "@/components/TableScroll";
 import { FundEscrow } from "@/components/app/FundEscrow";
 import { VaultActivity } from "@/components/app/VaultActivity";
-import { dailyFeeUsd } from "@earnest/core";
+import { dailyFeeUsd, usdToUnits } from "@earnest/core";
 import { fmtDay, fmtTime, viewOr404, short, usd } from "@/lib/data";
+import { contractShare, usdc, vaultActivity } from "@/lib/solana";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,12 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
   const sample = v.source === "preview";
   const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
   const custody = c.escrow.custody;
+  // One day's fee as the agent pays it: the same conversion settle uses, so these are the exact units that move.
+  const dailyUnits = usdToUnits(c, dailyFeeUsd(c));
+  // Whose memos count as the vault's own: its key, or for a Squads vault (which never signs) the spending-limit member.
+  const signers = custody ? custody.members : [c.escrow.vault];
+  const activity = sample ? null : await vaultActivity(c.escrow.vault, c.escrow.network, 50, c.escrow.usdcMint, signers);
+  const share = activity?.ok ? contractShare(activity.rows, c.id) : null;
   const dailyUsdc = custody ? (Number(custody.dailyLimitUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 }) : "";
   return (
     <>
@@ -33,7 +40,18 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
             </dd>
           ) : <dd>One key held by the agent{c.escrow.network === "devnet" ? " (devnet)" : ""}</dd>}
           <dt>Pays to</dt><dd className="code">{c.maker.payoutWallet}</dd>
+          <dt>One day's fee</dt><dd>{usdc(dailyUnits)} USDC ({dailyUnits.toString()} units)</dd>
           <dt>Token</dt><dd>USDC on Solana {c.escrow.network}, {c.escrow.scale === 1 ? "at full value" : `scaled by ${c.escrow.scale} for the hackathon`}</dd>
+          {share && activity?.ok && (
+            <>
+              <dt>This contract's share of the vault</dt>
+              <dd className="small">
+                Funded {usdc(share.funded)} by deposits that name it, paid {usdc(share.paid)}, refunded {usdc(share.refunded)}
+                {share.setAside >= 0n ? `, so ${usdc(share.setAside)} USDC is set aside for it` : `, so what it has been paid comes from deposits that don't name it`}
+                {activity.truncated ? `, from the last ${activity.limit} transactions` : ""}. The vault holds the money of every contract that uses it.
+              </dd>
+            </>
+          )}
         </dl>
         {rows.length === 0 && <p className="small">No payouts yet. Each day is paid after it closes at 00:00 UTC, so the first one goes out shortly after the contract's first midnight.</p>}
         {rows.length > 0 && (
@@ -67,7 +85,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
               {c.retired || c.escrow.network !== "devnet"
                 ? <p className="small" style={{ margin: 0, maxWidth: 640 }}>{c.retired ? "This contract was retired, so it no longer takes funding." : "Funding from this page is for devnet escrows only."}</p>
                 : <FundEscrow contractId={c.id} dailyUsdc={dailyFeeUsd(c) * c.escrow.scale} />}
-              <VaultActivity contractId={c.id} vault={c.escrow.vault} network={c.escrow.network} />
+              <VaultActivity contractId={c.id} vault={c.escrow.vault} network={c.escrow.network} usdcMint={c.escrow.usdcMint} signers={signers} activity={activity ?? undefined} />
             </>
           )}
         </div>
