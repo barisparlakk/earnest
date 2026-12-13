@@ -55,8 +55,8 @@ const USDC_MINT: Record<"devnet" | "mainnet-beta", string> = {
  * request (the public devnet RPC limits calls per method every ten seconds). Rows with an Earnest memo are opened first,
  * because those are the ones the page would otherwise take on trust; the rest stay unread.
  */
-const MAX_OPENED = 40;
-const BATCH = 20;
+const MAX_OPENED = 50; // the payouts page shows the last 50, so every memo it lists gets opened
+const BATCH = 25;
 
 /** The vault's latest signatures, newest first. Cached for a minute so a busy page doesn't hammer the RPC. */
 async function signatures(vault: string, network: "devnet" | "mainnet-beta", limit: number): Promise<RpcSignature[]> {
