@@ -4,7 +4,7 @@ Escrow for market-making retainers. A token team puts its market maker's monthly
 
 Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everything here was written during the hackathon; the first commit is from 12 December 2026.
 
-**Live app:** https://earnest-rust.vercel.app · **Full guide:** [docs/details.md](docs/details.md)
+**Live app:** https://earnest-rust.vercel.app · **Full guide:** [docs/details.md](docs/details.md) · **Roadmap:** [docs/roadmap.md](docs/roadmap.md)
 
 > [!TIP]
 > **For the jury: 60 seconds.**
@@ -28,6 +28,47 @@ EAR-0005 and EAR-0003 pay from a one-key vault ([`3Likfp…Gq1j`](https://explor
 
 The [sample contract](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11) is generated data, labelled as such, built to show every rule at work: breaches, an excuse that didn't hold up, voice calls, the founder's signed ruling and the notices.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Landing page with the seal of EAR-0005's 12 December](docs/screenshots/landing.png) | ![EAR-0005's statement for 12 December, the first paid live day](docs/screenshots/live-statement.png) |
+| **The landing page.** Each day's seal is drawn from that day's evidence hash; this one is EAR-0005's 12 December, 95% paid. | **A live day, paid.** EAR-0005 on 12 December: Bybit's depth missed at 23:00 UTC, so 95% was paid and the memo carries the evidence hash. |
+| ![Notices the agent sent to the maker and the founder](docs/screenshots/notices.png) | ![EAR-0005's payouts with the memo and the Solana transaction](docs/screenshots/payouts.png) |
+| **It tells people on its own.** Breach notices to both sides and a day waiting on the founder's decision, each with when it was sent (sample contract). | **Paid with evidence.** Each payout row carries its memo and links the Solana transaction. |
+
+More, including the sample's breach day and the voice calls, in the [full guide](docs/details.md#screenshots).
+
+## The problem
+
+Small token teams pay market makers a fixed monthly fee and lend them tokens. What comes back is a report the maker writes. Depth can appear for the hourly screenshot and disappear in between, someone else's liquidity can be counted as the maker's, and loaned tokens can be sold into the book they were meant to support. The team pays either way.
+
+Earnest turns that retainer into a contract that checks itself: the fee sits in escrow, a third party (CoinGecko) is read at moments nobody can predict, and each day only the hours that were really delivered are paid, with the proof on chain.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    CG[("CoinGecko API<br/>tickers with depth,<br/>pool liquidity events,<br/>wallet trades, markets")]
+    subgraph Agent["Agent (GitHub Actions, every 2 to 9 min)"]
+        R[Record readings] --> J["Judge each hour<br/>(packages/core)"]
+        J --> N[Notices to maker<br/>and founder]
+        J --> S[Settle the closed day]
+    end
+    CG --> R
+    J -. two missed hours .-> V["Voice call or written<br/>explanation (ElevenLabs, Groq)"]
+    V -. checked against readings .-> J
+    J -. hold above the agreed share .-> F[Founder rules,<br/>signed with a wallet]
+    F -.-> S
+    S --> SOL[("Solana devnet<br/>USDC to the maker +<br/>memo with evidence sha256")]
+    N --> W["Notices page, Atom/JSON feeds,<br/>optional webhooks"]
+    DB[(Store: Supabase)] <--> Agent
+    DB <--> Web["Web app (Vercel)<br/>statements, payouts, MCP"]
+    SOL --> Web
+```
+
+The judgment is the same TypeScript in the agent and the web app, so a statement in the browser and the payment on chain come from the same evidence. Anyone can download a day's evidence, hash it and compare it with the memo.
+
 ## How it judges
 
 1. **Random readings.** Every 2 to 9 minutes, never on a schedule: spread and ±2% depth per exchange (CoinGecko tickers with depth), the maker's own pool liquidity rebuilt from every add and remove their wallets made (CoinGecko onchain liquidity events), the maker's trades, and SOL and BTC one-hour moves.
@@ -36,7 +77,50 @@ The [sample contract](https://earnest-rust.vercel.app/app/contracts/EAR-0001/202
 4. **The founder decides big holds.** Holding back more than the agreed share of a day waits for the founder's ruling, by voice or signed with a Solana wallet.
 5. **Paid with evidence.** Each closed day, one transaction pays the earned USDC and carries `earnest:v1 <id> <day> pay=<bps> sha256=<evidence hash>`. Anyone can download the evidence, hash it and match the memo.
 
-The judgment is code (`packages/core`), the same in the agent and the web app, so the same evidence always gives the same pay. Models only talk: an ElevenLabs voice agent asks the questions, and an open model on Groq reads written explanations into a form and words the daily brief and the notices. The brief and the notices use the model's wording only if every figure in it is one the statement holds, and the maker checks and signs the form. The model never decides pay.
+The judgment is code (`packages/core`), the same in the agent and the web app, so the same evidence always gives the same pay. Models only talk: an ElevenLabs voice agent asks the questions, and an open model on Groq reads written explanations into a form and words the daily brief and the notices. The brief and the notices use the model's wording only if every amount, percentage, time and exchange or pool it names is one the statement holds, and the maker checks and signs the form. The model never decides pay.
+
+## Where the AI is
+
+Earnest runs on its own: nobody starts a reading, a judgment, a notice or a payment. The agent is a [GitHub Actions workflow](.github/workflows/agent.yml) that queues its own next run, so every run is public.
+
+- **The judgment is code, not a model.** Whether an hour was met, whether a crash or an outage excuses it, and what the day pays are computed in `packages/core`. Same evidence, same pay, every time.
+- **Voice.** On a breach, an ElevenLabs agent says it is an AI, gives the numbers and asks the maker what happened; a second agent asks the founder before a large hold. The answer is sorted into a category and checked against the readings hour by hour.
+- **Reading and writing.** An open model on Groq (`openai/gpt-oss-120b`, strict JSON) reads a maker's written explanation into a form the maker signs, and words each day's brief and each notice. Its words are used only if they add nothing the statement doesn't hold; otherwise Earnest's own wording goes out, and every notice says which.
+- **Your own agent can ask it.** The site is an MCP server (`/api/mcp`): contracts, statements, evidence, hash checks and notices, read-only.
+
+## How CoinGecko API is used
+
+Every number Earnest judges comes from CoinGecko's Pro API (`apps/agent/src/coingecko.ts`). The sha256 of each answer a reading used goes into the day's evidence hash.
+
+| What Earnest needs | Endpoint |
+|---|---|
+| The maker's own pool liquidity: every add and remove, with the wallet that sent it | `/onchain/networks/solana/pools/{pool}/liquidity_events` |
+| The pool's reserves and prices, to value that position | `/onchain/networks/solana/pools/{pool}` |
+| Spread and the cost to move the price 2% each way, per exchange | `/coins/{id}/tickers?depth=true` |
+| SOL and BTC one-hour moves, to tell a market crash from a maker failure | `/coins/{id}/market_chart/range`, `/coins/markets` |
+| The maker wallets' trades, against the loan allowance | `/onchain/networks/solana/wallets/{wallet}/trades` |
+| Finding a live stand-in pool or order book | `/onchain/pools/megafilter`, `/onchain/networks/solana/tokens/{mint}/pools`, `/coins/{id}` |
+
+An exchange counts as down only when CoinGecko marks its ticker stale; up to two such hours a day are excused, and longer stretches go to the founder.
+
+## How Solana is used
+
+- **Escrow.** The month's fee sits in devnet USDC. New contracts use a Squads v4 multisig: team and maker 2 of 2, and the agent pays only through a spending limit of one day's fee a day, only to the maker ([proof run](docs/squads-proof.log)).
+- **Terms on chain.** Opening a contract writes the sha256 of its terms in a memo, so neither side can change them quietly.
+- **Daily settlement.** One transaction pays the earned USDC and carries `earnest:v1 <id> <day> pay=<bps> sha256=<evidence hash>`. The payment and its evidence can't be separated.
+- **Funding as a Solana Action.** `/api/actions/fund/{id}` builds the deposit for any wallet or Blink client.
+- **Signed rulings.** The founder can rule on a held day by signing with their Solana wallet; the server checks the Ed25519 signature against the wallet on record.
+
+Built from audited programs (SPL Token, Memo, Squads v4) rather than a new one: judgment runs off chain where anyone can rerun it, and what has to be enforced on chain is who can move the money, how much a day and to whom.
+
+## What's in the repo
+
+```
+packages/core   contract types, hourly judgment, evidence hashing, ledger, notices, store
+apps/agent      recorder, CoinGecko client, escrow and Squads settlement, notices, voice setup, CLI
+apps/web        Next.js site and app: statements, calls, notices, payouts, terms, MCP server
+docs/           full guide, roadmap, Squads proof run, screenshots
+```
 
 ## Running it
 
@@ -44,7 +128,7 @@ Needs Node 22 or later and pnpm.
 
 ```bash
 pnpm install
-cp .env.example .env     # CoinGecko and ElevenLabs keys; never commit .env
+cp .env.example .env     # CoinGecko, Groq and ElevenLabs keys; never commit .env
 pnpm dev                 # http://localhost:3000, with the sample contract and no keys
 pnpm test
 pnpm earnest verify EAR-0005 2026-12-12 --remote   # check a paid live day from public sources
@@ -53,9 +137,19 @@ pnpm agent               # record, judge, settle and notify until stopped
 
 The live agent runs on [GitHub Actions](.github/workflows/agent.yml) and queues its own next run; the web app runs on Vercel with a Supabase store. Setup, every command, keys and deployment are in the [full guide](docs/details.md#running-it).
 
+## Limits
+
+- Every write is on Solana devnet with devnet USDC; reads are from mainnet. No real money moves.
+- Exchange depth is the whole book, not only the maker's orders: no public source splits it by firm.
+- Pool attribution needs pools where each liquidity event names its sender: PumpSwap and Meteora DAMM v2 today.
+- Maker calls start from the browser; Earnest doesn't place phone calls on its own yet.
+- EAR-0005 and EAR-0003 pay from one agent-held key; EAR-0006's Squads members are derived from the agent key as a stand-in, so the 2 of 2 only means something with a real team and maker.
+
+The full list is in [docs/details.md](docs/details.md#limits).
+
 ## More
 
-- [docs/details.md](docs/details.md): the full guide, including how CoinGecko and Solana are used, the MCP tools, screenshots and limits
+- [docs/details.md](docs/details.md): the full guide, with setup, every command, keys and deployment
 - [docs/roadmap.md](docs/roadmap.md): what comes next
 - [Squads proof run](docs/squads-proof.log): the spending limit paying one day and refusing everything else
 - [Site docs](https://earnest-rust.vercel.app/docs): the rules in full
