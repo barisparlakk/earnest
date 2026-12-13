@@ -13,6 +13,15 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
   const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
   const custody = c.escrow.custody;
   const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
+  // The contract records only that it is a stand-in, not how its terms were set. How they were set follows from its
+  // shape: a stand-in with no pool was set from exchange books (apps/agent/src/standin.ts, createBookStandin), one with a
+  // pool from that pool and the wallet that held most of it.
+  const setBy = !c.standin ? null
+    : c.venues.pools.length === 0 && c.venues.cex.length > 0
+      ? "How these terms were set: from five readings of the order books about 75 seconds apart, while the contract was being made. Depth is 90% of the thinnest either side showed, rounded down to two figures. The spread limit is 1.2 times the widest spread seen, rounded up to the next 0.1% and never under 0.3%. They hold only while the book stays about as deep and tight as it was in those minutes."
+      : c.venues.pools.length > 0
+        ? `How these terms were set: from the pool as it stood while the contract was being made. The pool minimum is 80% of what the maker wallet held in it then, rounded down to two figures${c.venues.cex.length ? ". Each exchange\u2019s depth is 70% of the thinner side of its book then, rounded down to two figures, and its spread limit is 1.5 times its spread then, rounded up to the next 0.1% and never under 0.3%" : ""}.`
+        : null;
   return (
     <>
       <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="terms" />
@@ -37,6 +46,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
               {c.maker.wallets.map((w) => <div key={w} className="code" style={{ padding: "6px 0", borderTop: "1px solid var(--rule)" }}>{w}</div>)}
               {c.maker.wallets.length === 0 && <p className="small" style={{ margin: 0 }}>None. This contract is judged on whole order books, which no public source splits by firm, so there are no wallets to follow.</p>}
             </div>
+            {setBy && <p className="small" style={{ margin: 0 }}>{setBy}</p>}
           </section>
           <section style={{ display: "flex", flexDirection: "column", gap: 28 }}>
             <div>

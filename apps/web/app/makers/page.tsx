@@ -38,8 +38,8 @@ export default async function Makers() {
           <div className="cert"><div className="cert-in" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <span className="small">On the sample contract, {plural(closed.length, "closed day")}</span>
             <span className="figure" style={{ fontSize: "clamp(40px, 5vw, 64px)" }}>{pct(owed ? paid / owed : 1)}</span>
-            <span>of the fee was paid to {c.maker.name}, {usd(paid)} of {usd(owed)}.</span>
-            <span className="small">Each payment landed the day after the hours it paid for.</span>
+            <span>of the fee was earned by {c.maker.name}, {usd(paid)} of {usd(owed)}.</span>
+            <span className="small">This is generated data, so nothing was paid on chain. A live contract is paid at 00:00 UTC, after each day closes.</span>
           </div></div>
         </section>
 
@@ -51,11 +51,11 @@ export default async function Makers() {
           <div className="three">
             {[
               ["Market-wide drops", `If SOL or BTC falls ${c.rules.marketCrashPct}% or more within an hour, every miss in that hour is excused. Nobody holds a book through that.`],
-              ["Exchange outages", `When CoinGecko marks a ticker stale, or the last trade is older than ${c.rules.staleMinutes} minutes, the exchange is treated as down and that hour is excused.`],
-              ["Gaps in our own recording", "If Earnest records nothing in an hour, the hour counts as met. A gap on our side is never held against you."],
+              ["Exchange outages", `When CoinGecko marks a ticker stale, or last fetched it from the exchange more than ${c.rules.staleMinutes} minutes before our reading, the exchange is treated as down and the miss is excused. A quiet book that simply hasn't traded isn't an outage.`],
+              ["Gaps in our own recording", "If Earnest records nothing in an hour, the hour counts in your favour. A gap on our side is never held against you, though a day with readings in under half its hours waits for the founder before anything is paid."],
               ["Maintenance you announce", `${c.rules.graceHoursPerMonth} grace hours a month for rebalancing or upgrades. Claim them on the breach call and they are taken off the month's allowance.`],
-              ["Short dips", "One bad reading doesn't fail an hour. An hour is met when at least half of its readings met the term."],
-              ["Two-hour rule", "Nobody calls you about a single missed hour. A breach starts at two missed hours in a row on the same venue."],
+              ["Short dips", "One bad reading doesn't fail an hour. An hour is met when at least half of its readings that weren't excused met the term."],
+              ["Two-hour rule", "A single missed hour is never a breach. A breach starts at two missed hours in a row on the same term and venue, and only then does the day's Calls page offer a call."],
             ].map(([t, b]) => (
               <div key={t} style={{ borderTop: "1px solid var(--rule-strong)", paddingTop: 18, display: "flex", flexDirection: "column", gap: 10 }}>
                 <h3 className="h3">{t}</h3>
@@ -73,9 +73,9 @@ export default async function Makers() {
           <table className="plain">
             <thead><tr><th style={{ width: "26%" }}>Pattern</th><th>How Earnest sees it</th><th style={{ width: "26%" }}>Effect</th></tr></thead>
             <tbody>
-              <tr><td>Depth only for the snapshot</td><td>Readings come every 2 to 9 minutes at random. Earnest compares how often a term is met within {c.rules.edgeMinutes} minutes of the hour with the rest of the hour.</td><td>Readings near the hour stop counting for that venue that day</td></tr>
+              <tr><td>Depth only for the snapshot</td><td>Readings come every 2 to 9 minutes at random. For depth and pool terms, Earnest compares how often the term is met within {c.rules.edgeMinutes} minutes of the hour with the rest of the hour.</td><td>When the near-the-hour rate is 35 points or more higher, the readings that met near the hour stop counting for that term and venue that day</td></tr>
               <tr><td>Someone else&rsquo;s liquidity</td><td>Pool liquidity is rebuilt from every add and remove made by the wallets you listed in the contract, not from the pool&rsquo;s total.</td><td>Only your own position counts</td></tr>
-              <tr><td>Selling loaned tokens</td><td>Your wallets&rsquo; trades in the token are read every half hour and netted against the daily allowance.</td><td>The whole day is held until the founder decides</td></tr>
+              <tr><td>Selling loaned tokens</td><td>Your wallets&rsquo; trades in the token are read every half hour. On a contract that lends you tokens they are netted against the daily allowance.</td><td>The whole day is held until the founder decides</td></tr>
             </tbody>
           </table>
         </section>
@@ -84,10 +84,10 @@ export default async function Makers() {
           <div className="two" style={{ alignItems: "start" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 18, position: "sticky", top: 24 }}>
               <span className="marker">The breach call</span>
-              <h2 className="h2">You hear about it the same day, with the numbers.</h2>
+              <h2 className="h2">The call starts from the day&rsquo;s numbers.</h2>
               <p className="lede">
-                After two missed hours, Earnest opens an ElevenLabs voice call with the desk contact on the contract, from a link that works in any browser. The agent says it is an AI, reads
-                you the venue, the hours and the readings, and asks what happened.
+                After two missed hours, the day&rsquo;s Calls page offers an ElevenLabs voice call, started from the browser by whoever has that page open. Nothing notifies anyone yet, so the
+                team has to send you there. The agent says it is an AI, reads you the venue, the hours and the readings, and asks what happened.
               </p>
               <dl className="kv" style={{ marginTop: 6 }}>
                 <dt>Exchange outage</dt><dd>Accepted if the data shows the venue degraded then</dd>
@@ -133,7 +133,7 @@ export default async function Makers() {
             <ol style={{ margin: 0, paddingLeft: 22, display: "flex", flexDirection: "column", gap: 14, fontSize: 17 }}>
               <li>The wallets that add and remove your liquidity in the team&rsquo;s pools. Only these count as yours.</li>
               <li>A Solana wallet for daily USDC payouts.</li>
-              <li>A desk contact who can take a short voice call in the browser when a breach comes up.</li>
+              <li>Someone on your desk who can take a short voice call in the browser when the team opens one after a breach.</li>
               <li>The terms you already agreed with the team: spread, depth, pool size, loan allowance. Earnest only checks what you signed.</li>
             </ol>
           </div>

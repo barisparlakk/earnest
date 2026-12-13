@@ -4,7 +4,7 @@ import {
 import {
   createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { dailyFeeUsd } from "@earnest/core";
+import { dailyFeeUsd, unitsToUsdc, usdToUnits } from "@earnest/core";
 import { getView } from "@/lib/data";
 import { ACTIONS_CORS_HEADERS, MEMO_PROGRAM, USDC_DECIMALS, rpcUrl } from "@/lib/solana";
 
@@ -66,8 +66,8 @@ export async function GET(req: Request, { params }: Params) {
   const c = f.c;
   const base = origin(req);
   const href = `${base}/api/actions/fund/${encodeURIComponent(c.id)}`;
-  const day = dailyFeeUsd(c) * c.escrow.scale;
-  const dayText = day.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  // The units settle pays for a day: usdToUnits(c, dailyFeeUsd(c)). Shown to the last digit, without trailing zeros.
+  const dayText = unitsToUsdc(usdToUnits(c, dailyFeeUsd(c))).replace(/\.?0+$/, "");
   return reply({
     type: "action",
     icon: `${base}/opengraph-image.png`,
