@@ -12,10 +12,26 @@ import { settleDue } from "./settle";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
 import { createBookStandin, createStandin } from "./standin";
 import { DATA_DIR, loadKeypair, log } from "./paths";
+import { DEFAULT_SITE, formatReport, verifyRemote } from "./verify-remote";
+
+const [cmd, sub, ...rest] = process.argv.slice(2);
+
+/** Checks a paid day from public sources only. It runs before the store is opened: it needs no env or keys and writes nothing. */
+async function verify(args: string[]) {
+  const usage = "Usage: pnpm earnest verify <contract id> <day> --remote [--site <url>]";
+  const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+  const [id, day] = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--site");
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(day ?? "") || !args.includes("--remote")) throw new Error(usage);
+  const report = await verifyRemote(id.toUpperCase(), day, { site: flag("--site") ?? DEFAULT_SITE, rpcUrl: process.env.SOLANA_RPC_URL || undefined });
+  console.log(formatReport(report));
+  process.exit(report.ok ? 0 : 1);
+}
+if (cmd === "verify") {
+  await verify([sub, ...rest].filter((a): a is string => !!a)).catch((e: Error) => { console.error(e.message); process.exit(1); });
+}
 
 const store = openStore(DATA_DIR);
 const where = store.kind === "supabase" ? "Supabase" : DATA_DIR;
-const [cmd, sub, ...rest] = process.argv.slice(2);
 
 const live = async () => (await store.listContracts()).filter((c) => !c.sample);
 async function pick(id?: string): Promise<Contract> {
@@ -331,6 +347,10 @@ async function main() {
                                       the same for Squads custody: a proposal the team and the maker approve
   pnpm earnest settle [id] [--dry]    pay closed days now
   pnpm earnest ledger [id]            every day's score in the terminal
+  pnpm earnest verify <id> <day> --remote [--site <url>]
+                                      check a paid day from public sources: hash the day's evidence, read the
+                                      memo from Solana (SOLANA_RPC_URL if set), recheck the CoinGecko answers.
+                                      Needs no keys, writes nothing; exit code 0 only if everything matches
   pnpm earnest founder <id> <day> approve_hold|release_full|release_pct <pct> <statement>   the founder's ruling on a held day
   pnpm earnest store check            which store is in use, and its rows per contract
   pnpm earnest store push             copy everything in the data folder to Supabase (safe to rerun)
