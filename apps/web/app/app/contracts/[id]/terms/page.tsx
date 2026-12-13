@@ -1,6 +1,7 @@
-import { contractTerms, sha256Hex, canonicalJson } from "@earnest/core";
+import { contractTerms, sha256Hex, canonicalJson, STALE_GRACE_HOURS } from "@earnest/core";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
+import { Custody } from "@/components/app/Custody";
 import { viewOr404, pct, usd } from "@/lib/data";
 import { plural } from "@/lib/ledger";
 
@@ -11,8 +12,6 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
   const v = await viewOr404(id);
   const c = v.contract;
   const termsHash = await sha256Hex(canonicalJson(contractTerms(c)));
-  const custody = c.escrow.custody;
-  const cluster = c.escrow.network === "devnet" ? "?cluster=devnet" : "";
   // The contract records only that it is a stand-in, not how its terms were set. How they were set follows from its
   // shape: a stand-in with no pool was set from exchange books (apps/agent/src/standin.ts, createBookStandin), one with a
   // pool from that pool and the wallet that held most of it.
@@ -58,12 +57,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
                   c.venues.pools.length ? `pool ${pct(c.weights.pool, 0)}` : "",
                 ].filter(Boolean).join(", ").replace(/^p/, "P")}{c.venues.cex.length && c.venues.pools.length ? "" : ", the only terms with venues"}</dd>
                 <dt>Custody</dt>
-                {custody ? (
-                  <dd>
-                    Squads multisig, team and maker {custody.threshold} of 2 (<a className="link" href={`https://explorer.solana.com/address/${custody.multisig}${cluster}`} target="_blank" rel="noreferrer">multisig</a>).
-                    {" "}The agent can pay at most {(Number(custody.dailyLimitUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })} USDC a day, only to the maker (<a className="link" href={`https://explorer.solana.com/address/${custody.spendingLimit}${cluster}`} target="_blank" rel="noreferrer">spending limit</a>).
-                  </dd>
-                ) : <dd>One key held by the agent{c.escrow.network === "devnet" ? " (devnet)" : ""}</dd>}
+                <dd><Custody c={c} /></dd>
                 {c.loan && (<><dt>Token loan</dt><dd className="num">{c.loan.amount.toLocaleString("en-US")} {c.token.symbol}, net sales up to {c.loan.maxNetSellPerDay.toLocaleString("en-US")} a day</dd></>)}
               </dl>
             </div>
@@ -73,7 +67,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
                 <dt>Grace</dt><dd>{plural(c.rules.graceHoursPerMonth, "hour")} a month for planned maintenance the maker reports</dd>
                 <dt>Founder&rsquo;s yes</dt><dd>Needed before holding back more than {c.rules.founderApprovalHoldPct}% of a day</dd>
                 <dt>Market crash</dt><dd>Hours where SOL or BTC falls {c.rules.marketCrashPct}% or more are excused</dd>
-                {c.venues.cex.length > 0 && (<><dt>Outage</dt><dd>Hours where CoinGecko marks an exchange&rsquo;s ticker stale, or hasn&rsquo;t fetched it for {c.rules.staleMinutes} minutes, are excused</dd></>)}
+                {c.venues.cex.length > 0 && (<><dt>Outage</dt><dd>Hours where CoinGecko marks an exchange&rsquo;s ticker stale, or hasn&rsquo;t fetched it for {c.rules.staleMinutes} minutes, are excused, up to {STALE_GRACE_HOURS} a day on one exchange. Past that the stale hours are held and the founder decides</dd></>)}
                 <dt>Recording gaps</dt><dd>Hours Earnest has no readings for count for the maker. A day with readings in under half its contract hours waits for the founder</dd>
                 <dt>Snapshot check</dt><dd>Readings within {c.rules.edgeMinutes} minutes of the hour are compared with the rest</dd>
               </dl>

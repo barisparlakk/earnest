@@ -73,7 +73,7 @@ export function dayBrief(c: BriefContract, j: DayJudgment): DayBrief {
   if (short.length > 3) points.push(`${short.length - 3} more short ${short.length - 3 === 1 ? "miss" : "misses"} that day.`);
   if (short.length) points.push("A miss shorter than two hours lowers the day's pay but needs no explanation or call.");
   for (const f of j.findings) {
-    if (f.kind === "missing_ticker" || f.kind === "snapshot_gaming" || f.kind === "loan_sale") points.push(`${f.title}.`);
+    if (f.kind === "missing_ticker" || f.kind === "stale_ticker" || f.kind === "snapshot_gaming" || f.kind === "loan_sale") points.push(`${f.title}.`);
   }
   const accepted = j.findings.filter((f) => f.kind === "explanation_accepted").length;
   const rejected = j.findings.filter((f) => f.kind === "explanation_rejected").length;

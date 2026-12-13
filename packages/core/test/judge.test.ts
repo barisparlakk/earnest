@@ -66,8 +66,8 @@ describe("judgeDay", () => {
     expect(j.findings.some((f) => f.kind === "market_crash")).toBe(true);
   });
 
-  it("excuses an exchange that looks down", () => {
-    const j = judge(day((h) => (h >= 2 && h <= 4 ? { gateDepth: 5000, gateStale: true } : {})));
+  it("excuses an exchange that looks down for up to two hours", () => {
+    const j = judge(day((h) => (h >= 2 && h <= 3 ? { gateDepth: 5000, gateStale: true } : {})));
     expect(j.score).toBe(1);
     expect(j.findings.some((f) => f.kind === "exchange_outage" && f.venue === "gate")).toBe(true);
   });

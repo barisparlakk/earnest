@@ -117,7 +117,7 @@ export default async function Docs() {
               <h3 className="h3">Excuses</h3>
               <ul>
                 <li><b>Market-wide drop:</b> SOL or BTC down at least the crash limit within the hour.</li>
-                <li><b>Exchange outage:</b> CoinGecko marks the ticker stale, or hasn&rsquo;t fetched it for longer than the staleness limit. A thin book that simply hasn&rsquo;t traded isn&rsquo;t an outage.</li>
+                <li><b>Exchange outage:</b> CoinGecko marks the ticker stale, or hasn&rsquo;t fetched it for longer than the staleness limit, for up to two hours a day on one exchange. A thin book that simply hasn&rsquo;t traded isn&rsquo;t an outage. A stale ticker past two hours is held and the day goes to the founder, because a pair nobody is quoting can look stale too.</li>
                 <li><b>Anomalous ticker:</b> a tight spread on a ticker CoinGecko flags as anomalous doesn&rsquo;t count as met.</li>
               </ul>
               <h3 className="h3">Snapshot gaming</h3>
@@ -125,7 +125,7 @@ export default async function Docs() {
               <h3 className="h3">Breaches</h3>
               <p>Two or more missed hours in a row on the same term and venue make a breach. The day&rsquo;s Calls page then offers a voice call with the maker, started from the browser.</p>
               <h3 className="h3">Maker explanations</h3>
-              <p>An explanation is checked against the data before it changes anything. It reaches only the hours of the breach it was given for, and each of those hours is excused on its own readings. An outage claim excuses an exchange hour when that exchange&rsquo;s ticker was stale or missing in at least half of the hour&rsquo;s readings; it never excuses a pool shortfall. A market claim excuses the hours SOL or BTC fell at least half the crash limit; the token&rsquo;s own fall of that size excuses a depth or pool hour only when the reading was no further short than the fall. A maintenance claim needs grace hours left this month. Anything else is recorded for the founder.</p>
+              <p>An explanation is checked against the data before it changes anything. It reaches only the hours of the breach it was given for, and each of those hours is excused on its own readings. An outage claim excuses an exchange hour when that exchange&rsquo;s ticker was stale in at least half of the hour&rsquo;s readings, as long as the stale hours stay within two that day; a missing ticker or a longer stale stretch goes to the founder, and a pool shortfall is never excused. A market claim excuses the hours SOL or BTC fell at least half the crash limit; the token&rsquo;s own fall of that size excuses a depth or pool hour only when the reading was no further short than the fall. A maintenance claim needs grace hours left this month. Anything else is recorded for the founder.</p>
               <h3 className="h3">Loaned tokens</h3>
               <p>If the maker&rsquo;s wallets sell more of the token, net, than the daily allowance, the day&rsquo;s score is zero and the founder decides.</p>
               <h3 className="h3">Score and pay</h3>
@@ -236,7 +236,7 @@ pnpm agent                      # record, judge and settle, until you stop it`}<
               <ul>
                 <li>Exchange depth is the whole book, not only the maker&rsquo;s orders. No public data source splits it by firm, so CEX terms measure the outcome the team pays for, not who produced it.</li>
                 <li>Pool attribution needs pools where the sender of each liquidity event is known. Other pool types are on the list as CoinGecko adds them.</li>
-                <li>Live contracts&rsquo; vaults are one key held by the agent. Squads custody is built: a multisig the team and the maker both approve, where the agent can pay only one day&rsquo;s fee a day, only to the maker. It has run on devnet with throwaway keys (the run is in <span className="code">docs/squads-proof.log</span> in the repo), but no live contract uses it yet, and a contract can only move to it before it opens.</li>
+                <li>EAR-0005 and EAR-0003 pay from one key held by the agent, because their terms were on chain before Squads custody existed and a contract can only move to it before it opens. EAR-0006 holds its fee in its own Squads multisig, where the agent can pay only one day&rsquo;s fee a day, only to the maker. As a stand-in, its two voting members are keys derived from the agent&rsquo;s own key, so the agent holds every vote there; a real team and maker each join with their own wallet.</li>
                 <li>Settlement runs on devnet until the contract and the payout flow have been audited.</li>
               </ul>
             </section>

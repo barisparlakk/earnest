@@ -85,6 +85,8 @@ export interface Contract {
       threshold: number;
       /** On-chain units the limit allows per day. */
       dailyLimitUnits: string;
+      /** Both voting members are stand-in keys derived from the agent's key, so the agent holds every vote. */
+      standinMembers?: boolean;
     };
   };
 }
@@ -187,6 +189,7 @@ export type FindingKind =
   | "snapshot_gaming"
   | "anomalous_ticker"
   | "missing_ticker"
+  | "stale_ticker"
   | "loan_sale"
   | "maker_trades"
   | "token_move"
