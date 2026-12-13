@@ -2,6 +2,7 @@ import { judgeDay } from "./judge";
 import { buildEvidence, memoFor, parseMemo, type EvidenceBundle } from "./evidence";
 import { addDays, dayOf } from "./util";
 import { lastDay } from "./fees";
+import { termsOn } from "./terms";
 import type {
   CallRecord, Contract, Day, DayJudgment, FounderDecision, FrozenEvidence, LiquidityEvent, MakerExplanation, Sample, Settlement, WalletTrade,
 } from "./types";
@@ -54,12 +55,14 @@ export async function buildLedger(input: LedgerInput): Promise<Ledger> {
   for (let day = start; day <= end; day = addDays(day, 1)) {
     const month = day.slice(0, 7);
     const daySamples = samples.filter((s) => s.t.slice(0, 10) === day);
+    // Each day is judged, and its evidence hashed, under the terms in force that day.
+    const cd = termsOn(c, day);
     const judgment = judgeDay({
-      contract: c, day, samples: daySamples, trades: input.trades, explanations: input.explanations,
+      contract: cd, day, samples: daySamples, trades: input.trades, explanations: input.explanations,
       founder: latest(input.founder.filter((f) => f.day === day)), graceUsedBefore: graceByMonth.get(month) ?? 0, now: input.now,
     });
     graceByMonth.set(month, (graceByMonth.get(month) ?? 0) + judgment.graceHoursUsed);
-    const { sha256, canonical } = await buildEvidence(c, judgment, daySamples, input.events, input.trades);
+    const { sha256, canonical } = await buildEvidence(cd, judgment, daySamples, input.events, input.trades);
     const settlement = latest(input.settlements.filter((s) => s.day === day && s.status !== "failed"));
     if (settlement && (settlement.status === "confirmed" || settlement.status === "dry_run")) judgment.status = "settled";
     const memo = memoFor(c.id, day, judgment.dailyFeeUsd ? judgment.payUsd / judgment.dailyFeeUsd : judgment.score, sha256);
