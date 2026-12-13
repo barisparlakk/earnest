@@ -251,7 +251,7 @@ export default async function Home() {
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <p className="lede">Earnest pays every day instead of at month end, excuses what was out of your hands, and gives you a public record of the hours you delivered. That record is worth more in your next pitch than any deck.</p>
-              <Link href="/makers" className="link" style={{ fontWeight: 540 }}>What makers see and how disputes work</Link>
+              <Link href="/makers" className="link" style={{ fontWeight: 540, display: "inline-flex", alignItems: "center", minHeight: 44, alignSelf: "flex-start" }}>What makers see and how disputes work</Link>
             </div>
           </div>
         </section>
