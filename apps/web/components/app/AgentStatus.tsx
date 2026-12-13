@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { fmtTime, type View } from "@/lib/data";
+import { plural } from "@/lib/ledger";
 import { AGENT_RUNS_URL, agentRuns, type AgentRun } from "@/lib/runs";
 
 const STOPPED_AFTER_MIN = 15;
@@ -55,7 +56,7 @@ export async function AgentStatus({ v, now = Date.now() }: { v: View; now?: numb
         <dt>Today</dt>
         <dd className="num">
           {today ? `${today.judgment.sampleCount.toLocaleString("en-US")} reading${today.judgment.sampleCount === 1 ? "" : "s"}` : "No readings"}
-          {cov ? (cov.hours > 0 ? `, ${cov.recorded} of ${cov.hours} contract hours recorded so far` : ", no contract hour has ended yet") : ""}
+          {cov ? (cov.hours > 0 ? `, ${cov.recorded} of ${plural(cov.hours, "contract hour")} recorded so far` : ", no contract hour has ended yet") : ""}
         </dd>
         <dt>Runs</dt>
         <dd>

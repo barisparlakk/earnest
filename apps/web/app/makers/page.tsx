@@ -5,6 +5,7 @@ import { Microprint } from "@/components/Microprint";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { getPreview, sealHours, fmtDay, pct, usd } from "@/lib/data";
+import { plural } from "@/lib/ledger";
 
 export const metadata: Metadata = {
   title: "For market makers · Earnest",
@@ -35,7 +36,7 @@ export default async function Makers() {
             </p>
           </div>
           <div className="cert"><div className="cert-in" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <span className="small">On the sample contract, {closed.length} closed days</span>
+            <span className="small">On the sample contract, {plural(closed.length, "closed day")}</span>
             <span className="figure" style={{ fontSize: "clamp(40px, 5vw, 64px)" }}>{pct(owed ? paid / owed : 1)}</span>
             <span>of the fee was paid to {c.maker.name}, {usd(paid)} of {usd(owed)}.</span>
             <span className="small">Each payment landed the day after the hours it paid for.</span>

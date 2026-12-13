@@ -2,6 +2,7 @@ import { contractTerms, sha256Hex, canonicalJson } from "@earnest/core";
 import { AppHeader } from "@/components/app/AppHeader";
 import { ContractTitle } from "@/components/app/ContractTitle";
 import { viewOr404, pct, usd } from "@/lib/data";
+import { plural } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,7 @@ export default async function Terms({ params }: { params: Promise<{ id: string }
             <div>
               <h2 className="h3" style={{ marginBottom: 12 }}>Rules</h2>
               <dl className="kv">
-                <dt>Grace</dt><dd>{c.rules.graceHoursPerMonth} hours a month for planned maintenance the maker reports</dd>
+                <dt>Grace</dt><dd>{plural(c.rules.graceHoursPerMonth, "hour")} a month for planned maintenance the maker reports</dd>
                 <dt>Founder&rsquo;s yes</dt><dd>Needed before holding back more than {c.rules.founderApprovalHoldPct}% of a day</dd>
                 <dt>Market crash</dt><dd>Hours where SOL or BTC falls {c.rules.marketCrashPct}% or more are excused</dd>
                 {c.venues.cex.length > 0 && (<><dt>Outage</dt><dd>Hours where CoinGecko marks an exchange&rsquo;s ticker stale, or hasn&rsquo;t fetched it for {c.rules.staleMinutes} minutes, are excused</dd></>)}

@@ -6,7 +6,7 @@ import { AppHeader } from "./AppHeader";
 import { AgentStatus } from "./AgentStatus";
 import { ContractTitle } from "./ContractTitle";
 import { fmtDay, fmtTime, pct, sealHours, usd, type View } from "@/lib/data";
-import { ledgerRows } from "@/lib/ledger";
+import { ledgerRows, plural } from "@/lib/ledger";
 
 function Swatch({ s }: { s: "met" | "missed" | "excused" | "nodata" }) {
   return <span className="hcell howto-swatch" data-s={s} aria-hidden="true" />;
@@ -41,7 +41,7 @@ export function Overview({ v }: { v: View }) {
 
         <div className="stat-tiles">
           {[
-            { k: paidWord, v: usd(v.totals.paidUsd), sub: `${v.totals.settledDays} days settled` },
+            { k: paidWord, v: usd(v.totals.paidUsd), sub: `${plural(v.totals.settledDays, "day")} settled` },
             { k: "Held in escrow", v: usd(v.totals.heldUsd), sub: "Founder can still release it", stamp: v.totals.heldUsd > 0 },
             sample
               ? { k: "Earned on its last day", v: usd(v.totals.earnedOpenUsd), sub: today ? `of ${usd(today.judgment.dailyFeeUsd)}, up to 15:40 UTC where the data ends` : "" }
@@ -121,7 +121,7 @@ export function Overview({ v }: { v: View }) {
             ))}
           </div>
         </section>
-        <p className="small" style={{ marginTop: 48 }}>{closed.length} closed days. Days close at 00:00 UTC and settle once the founder has answered any hold above {c.rules.founderApprovalHoldPct}%.</p>
+        <p className="small" style={{ marginTop: 48 }}>{plural(closed.length, "closed day")}. Days close at 00:00 UTC and settle once the founder has answered any hold above {c.rules.founderApprovalHoldPct}%.</p>
       </main>
     </>
   );

@@ -7,9 +7,11 @@ import { sampleContract, sha256Hex, type DayStatus } from "@earnest/core";
 import { getView, liveContracts, type DayView, type View } from "./data";
 import { agentRuns, AGENT_RUNS_URL } from "./runs";
 import { rpcUrl } from "./solana";
+import { hourRange, missedRuns, tidyFinding } from "./ledger";
 
 export const DEFAULT_ORIGIN = "https://earnest-rust.vercel.app";
 export const SOURCE = "CoinGecko API readings, judged by Earnest's rules";
+export const SAMPLE_SOURCE = "Generated sample data, not CoinGecko readings";
 const SAMPLE_NOTE = "This is Earnest's generated sample contract: the readings are made-up data that show every rule at work, nothing was paid on chain.";
 
 /** What a tool returns. The SDK's own result type accepts this shape as it stands. */
@@ -60,6 +62,21 @@ const links = (origin: string, id: string) => ({
   payouts: `${origin}/app/contracts/${id}/payouts`,
 });
 const isSample = (v: View) => v.source === "preview";
+const sourceOf = (v: View) => (isSample(v) ? SAMPLE_SOURCE : SOURCE);
+
+/** On-chain USDC a settlement sent: its recorded base units (6 decimals), or the contract dollars after the escrow scale. */
+function usdcSent(c: { escrow: { scale: number } }, s: { payUnits?: string; payUsd: number }): number {
+  if (s.payUnits !== undefined && /^\d+$/.test(s.payUnits)) return Number(BigInt(s.payUnits)) / 1_000_000;
+  return round(s.payUsd * c.escrow.scale, 6);
+}
+
+/** Said once per answer: amounts are contract dollars, and what actually moved on chain is scaled on devnet. */
+function scaleNote(c: { escrow: { scale: number; network: string } }, sample: boolean): string {
+  const k = c.escrow.scale;
+  const sent = sample ? " Nothing was sent for the sample contract, so usdcSent is 0." : "";
+  if (k === 1) return `payUsd and heldUsd are contract dollars, paid one to one: usdcSent is the USDC that actually moved on chain.${sent}`;
+  return `payUsd, heldUsd and dailyFeeUsd are contract dollars. On ${c.escrow.network} the escrow pays ${k} USDC per contract dollar, so $1,000 is ${round(1000 * k, 6)} USDC. usdcSent is the USDC that actually moved on chain.${sent}`;
+}
 
 /** list_contracts */
 export async function listContracts(origin: string): Promise<ToolResult> {
@@ -82,6 +99,16 @@ export async function listContracts(origin: string): Promise<ToolResult> {
   });
 }
 
+/** A run of missed or excused hours as an agent reads it. from and to are UTC hours, to exclusive, so 23 to 24 is the last hour. */
+function runOut(r: ReturnType<typeof missedRuns>[number]) {
+  return {
+    term: r.component, venue: r.venueName, from: r.from, to: r.to + 1, hours: r.hours, utc: hourRange(r.from, r.to + 1),
+    value: r.value === null ? null : round(r.value, 2), limit: r.limit,
+    unit: r.component === "spread" ? "percent" : "usd",
+    ruledBreach: r.breach,
+  };
+}
+
 const SERIOUS_FIRST = { serious: 0, warn: 1, info: 2 } as const;
 
 /** get_day */
@@ -94,12 +121,13 @@ export async function getDay(origin: string, contractId: string, day: string): P
   const network = d.settlement?.network ?? c.escrow.network;
   const payments = v.settlements
     .filter((s) => s.day === day && s.status === "confirmed" && s.signature)
-    .map((s) => ({ kind: s.kind ?? "daily", payUsd: s.payUsd, signature: s.signature, explorer: explorerTx(s.signature as string, s.network), at: s.at }));
+    .map((s) => ({ kind: s.kind ?? "daily", payUsd: s.payUsd, usdcSent: usdcSent(c, s), signature: s.signature, explorer: explorerTx(s.signature as string, s.network), at: s.at }));
   return ok({
     contract: c.id,
     day,
     kind: kindOf(v),
     ...(isSample(v) ? { note: SAMPLE_NOTE } : {}),
+    scaleNote: scaleNote(c, isSample(v)),
     status: j.status,
     statusMeaning: d.settlement?.status === "dry_run" ? "Settled as a dry run on the sample contract: the payment was worked out but nothing was sent." : STATUS_MEANING[j.status],
     score: round(j.score),
@@ -112,9 +140,11 @@ export async function getDay(origin: string, contractId: string, day: string): P
       component: s.component, weight: round(s.weight), metShare: round(s.score),
       hoursMet: s.met, hoursExcused: s.excused, hoursMissed: s.missed,
     })),
+    missedHours: missedRuns(c, j).filter((r) => r.state === "missed").map(runOut),
+    excusedHours: missedRuns(c, j).filter((r) => r.state === "excused").map(runOut),
     breaches: j.breaches.map((b) => ({ component: b.component, venue: b.venueName, fromHour: b.fromHour, toHour: b.toHour, hours: b.hours, worstValue: b.worstValue, threshold: b.threshold })),
     findings: [...j.findings].sort((a, b) => SERIOUS_FIRST[a.severity] - SERIOUS_FIRST[b.severity])
-      .map((f) => ({ kind: f.kind, severity: f.severity, title: f.title, detail: f.detail, hours: f.hours ?? [], ...(f.venue ? { venue: f.venue } : {}) })),
+      .map(tidyFinding).map((f) => ({ kind: f.kind, severity: f.severity, title: f.title, detail: f.detail, hours: f.hours ?? [], ...(f.venue ? { venue: f.venue } : {}) })),
     founderDecision: j.founder
       ? {
         choice: j.founder.choice, ...(j.founder.releasePct !== undefined ? { releasePct: j.founder.releasePct } : {}),
@@ -132,7 +162,7 @@ export async function getDay(origin: string, contractId: string, day: string): P
       ...(d.settlement?.status === "dry_run" ? { dryRun: "Settled as a dry run on the sample contract; nothing was sent." } : {}),
       ...(payments.length ? { payments } : {}),
     },
-    source: SOURCE,
+    source: sourceOf(v),
     statementUrl: `${origin}/app/contracts/${c.id}/${day}`,
   });
 }
@@ -154,6 +184,7 @@ export async function getLedger(origin: string, contractId: string): Promise<Too
     contract: c.id,
     kind: kindOf(v),
     ...(isSample(v) ? { note: SAMPLE_NOTE } : {}),
+    scaleNote: scaleNote(c, isSample(v)),
     totals: v.totals,
     days: v.days.map((d) => ({
       day: d.judgment.day,
@@ -163,10 +194,11 @@ export async function getLedger(origin: string, contractId: string): Promise<Too
       heldUsd: d.judgment.heldUsd,
       hoursRecorded: d.judgment.coverage.recorded,
       contractHours: d.judgment.coverage.hours,
+      usdcSent: round(v.settlements.filter((s) => s.day === d.judgment.day && s.status === "confirmed" && s.signature).reduce((n, s) => n + usdcSent(c, s), 0), 6),
       paidSignature: d.signature ?? null,
       statementUrl: `${origin}/app/contracts/${c.id}/${d.judgment.day}`,
     })),
-    source: SOURCE,
+    source: sourceOf(v),
   });
 }
 
@@ -214,7 +246,7 @@ export async function verifyDay(origin: string, contractId: string, day: string)
   const { v, d } = found;
   const c = v.contract;
   const computedSha256 = await sha256Hex(d.canonical);
-  const base = { contract: c.id, day, computedSha256, statementUrl: `${origin}/app/contracts/${c.id}/${day}`, source: SOURCE };
+  const base = { contract: c.id, day, computedSha256, statementUrl: `${origin}/app/contracts/${c.id}/${day}`, source: sourceOf(v) };
 
   if (!d.signature) {
     const why = isSample(v)
@@ -292,6 +324,6 @@ export async function agentStatus(contractId?: string): Promise<ToolResult> {
         latest: runs[0] ? { status: runs[0].status, conclusion: runs[0].conclusion, event: runs[0].event, at: runs[0].updatedAt, url: runs[0].htmlUrl } : null,
         workflow: AGENT_RUNS_URL,
       },
-    source: SOURCE,
+    source: views.every(isSample) ? SAMPLE_SOURCE : SOURCE,
   });
 }

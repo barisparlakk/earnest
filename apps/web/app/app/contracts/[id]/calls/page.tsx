@@ -7,6 +7,7 @@ import { Transcript } from "@/components/app/Transcript";
 import { FounderSign } from "@/components/app/FounderSign";
 import { fmtDay, viewOr404, pct, usd, type View } from "@/lib/data";
 import { canWrite } from "@/lib/write";
+import { plural } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ function setups(v: View): CallSetup[] {
       title: j.heldUsd > 0 ? `Ask ${c.team.founderName} about holding ${usd(j.heldUsd)}` : `Ask ${c.team.founderName} about ${fmtDay(j.day, { day: "numeric", month: "long" })}`,
       brief: (j.heldUsd > 0
         ? `On ${fmtDay(j.day, { day: "numeric", month: "long" })} the rules would hold back ${usd(j.heldUsd)}, more than the ${c.rules.founderApprovalHoldPct}% the founder lets Earnest hold alone. Earnest asks before it holds it.`
-        : `On ${fmtDay(j.day, { day: "numeric", month: "long" })} Earnest has readings for only ${j.coverage.recorded} of ${j.coverage.hours} contract hours, too few to pay on alone. It asks the founder first.`)
+        : `On ${fmtDay(j.day, { day: "numeric", month: "long" })} Earnest has readings for only ${j.coverage.recorded} of ${plural(j.coverage.hours, "contract hour")}, too few to pay on alone. It asks the founder first.`)
         + (j.founder ? ` ${c.team.founderName} has already ruled on this day; a new call's decision replaces that one.` : ""),
       payUsd: j.payUsd, feeUsd: j.dailyFeeUsd,
       vars: {

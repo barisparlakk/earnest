@@ -4,7 +4,7 @@ import { LedgerGrid } from "./LedgerGrid";
 import { VerifyHash } from "./VerifyHash";
 import { fmtDay, pct, usd, type DayView } from "@/lib/data";
 import { sealHours } from "@/lib/data";
-import { ledgerRows } from "@/lib/ledger";
+import { ledgerRows, missedRunRuling, missedRuns, plural, tidyFinding } from "@/lib/ledger";
 
 const STATUS_WORD = {
   open: "Open, still measuring",
@@ -17,6 +17,9 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
   const j = d.judgment;
   const rows = ledgerRows(c, j);
   const shownFindings = j.findings.filter((f) => f.severity !== "info" || f.kind === "founder_decision" || f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "agent_offline" || f.kind === "token_move" || f.kind === "maker_trades");
+  // A single missed hour is no breach in core, so it has no finding: read it from the hour cells instead of saying every term was met.
+  // Excused hours come from findings that are already shown (an outage, a crash, an accepted explanation), so only missed hours are listed.
+  const loose = missedRuns(c, j).filter((r) => r.state === "missed" && !r.breach).map(missedRunRuling);
   const sent = !!d.signature;
   const memoLabel = sent ? "Memo written with the payment"
     : d.settlement?.status === "dry_run" ? "Memo for this day (sample contract, never sent)"
@@ -32,7 +35,7 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
               {c.team.name} retains {c.maker.name} for {c.token.symbol}.{sampleLabel && j.source === "preview" ? " Sample contract with preview data." : ""}
             </div>
           </div>
-          <span className="small condensed">{d.settlement?.status === "dry_run" ? "Settled as a dry run, nothing sent" : j.source === "preview" && j.status === "open" ? "Left open where the sample data ends, 15:40 UTC" : STATUS_WORD[j.status]}, {j.sampleCount} readings, all times UTC</span>
+          <span className="small condensed">{d.settlement?.status === "dry_run" ? "Settled as a dry run, nothing sent" : j.source === "preview" && j.status === "open" ? "Left open where the sample data ends, 15:40 UTC" : STATUS_WORD[j.status]}, {plural(j.sampleCount, "reading")}, all times UTC</span>
         </div>
         <div className="cert-grid">
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
@@ -54,22 +57,31 @@ export function Statement({ c, d, sampleLabel = true }: { c: Contract; d: DayVie
                   <dd className="num">{pct(s.score)} of hours met</dd>
                 </div>
               ))}
-              {j.coverage && j.coverage.hours > 0 && (<><dt>Hours recorded</dt><dd className="num">{j.coverage.recorded} of {j.coverage.hours} contract hours</dd></>)}
+              {j.coverage && j.coverage.hours > 0 && (<><dt>Hours recorded</dt><dd className="num">{j.coverage.recorded} of {plural(j.coverage.hours, "contract hour")}</dd></>)}
               <dt>Daily fee</dt><dd className="num">{usd(j.dailyFeeUsd)}</dd>
-              {j.graceHoursUsed > 0 && (<><dt>Grace used</dt><dd className="num">{j.graceHoursUsed} of {c.rules.graceHoursPerMonth} hours this month</dd></>)}
+              {j.graceHoursUsed > 0 && (<><dt>Grace used</dt><dd className="num">{j.graceHoursUsed} of {plural(c.rules.graceHoursPerMonth, "hour")} this month</dd></>)}
             </dl>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 30, minWidth: 0 }}>
             <LedgerGrid rows={rows} />
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="h3">Rulings</div>
-              {shownFindings.length === 0 && <p className="small" style={{ margin: 0 }}>Every term was met. Nothing to rule on.</p>}
-              {shownFindings.slice(0, 7).map((f, i) => (
+              {shownFindings.length === 0 && loose.length === 0 && <p className="small" style={{ margin: 0 }}>Every term was met. Nothing to rule on.</p>}
+              {shownFindings.slice(0, 7).map(tidyFinding).map((f, i) => (
                 <div key={i} style={{ display: "grid", gridTemplateColumns: "10px 1fr", gap: 14 }}>
                   <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: 8, background: f.kind === "breach" || f.kind === "loan_sale" || f.kind === "snapshot_gaming" ? "var(--stamp)" : f.kind === "market_crash" || f.kind === "exchange_outage" || f.kind === "agent_offline" ? "var(--excused)" : "var(--plate)" }} />
                   <div>
                     <div style={{ fontWeight: 540 }}>{f.title}</div>
                     <div className="small">{f.detail}</div>
+                  </div>
+                </div>
+              ))}
+              {loose.map((r, i) => (
+                <div key={`hour-${i}`} style={{ display: "grid", gridTemplateColumns: "10px 1fr", gap: 14 }}>
+                  <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: 8, background: "var(--stamp)" }} />
+                  <div>
+                    <div style={{ fontWeight: 540 }}>{r.title}</div>
+                    <div className="small">{r.detail}</div>
                   </div>
                 </div>
               ))}

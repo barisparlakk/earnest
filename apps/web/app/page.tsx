@@ -6,7 +6,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { LedgerGrid } from "@/components/LedgerGrid";
 import { Statement } from "@/components/Statement";
 import { getPreview, sealHours, fmtDay, pct, usd } from "@/lib/data";
-import { ledgerRows } from "@/lib/ledger";
+import { ledgerRows, plural } from "@/lib/ledger";
 
 export default async function Home() {
   const pv = await getPreview();
@@ -287,7 +287,7 @@ export default async function Home() {
         <section className="wrap section">
           <div className="section-head">
             <h2 className="h2">Five days on the sample contract.</h2>
-            <p className="lede">{usd(totalPaid)} paid and {usd(totalHeld)} held across {settled.length} closed days. The sample data ends at 15:40 UTC on {fmtDay(pv.days[pv.days.length - 1].judgment.day, { day: "numeric", month: "long" })}, so that day stays open.</p>
+            <p className="lede">{usd(totalPaid)} paid and {usd(totalHeld)} held across {plural(settled.length, "closed day")}. The sample data ends at 15:40 UTC on {fmtDay(pv.days[pv.days.length - 1].judgment.day, { day: "numeric", month: "long" })}, so that day stays open.</p>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 24 }}>
             {pv.days.map((d) => (
