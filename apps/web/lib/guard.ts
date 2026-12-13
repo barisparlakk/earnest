@@ -13,6 +13,8 @@ const LIMITS = {
   /** A voice call spends ElevenLabs credit, so it is the tightest. ElevenLabs also caps each agent per day. */
   call: [{ per: "ip", n: 12, ms: HOUR }, { per: "visitor", n: 25, ms: DAY }],
   write: [{ per: "ip", n: 60, ms: HOUR }, { per: "visitor", n: 200, ms: DAY }],
+  /** Reading an explanation or writing a brief may ask Claude, which spends Anthropic credit. */
+  ai: [{ per: "ip", n: 40, ms: HOUR }, { per: "visitor", n: 150, ms: DAY }],
 } as const;
 
 /** True when the browser says the request came from a page on this same site. */
@@ -48,7 +50,9 @@ export async function guard(req: Request, kind: keyof typeof LIMITS): Promise<Re
   const who = { ip: clientIp(req), visitor: (await visitorId()) ?? `ip:${clientIp(req)}` };
   for (const l of LIMITS[kind]) {
     if (!take(`${kind}:${l.per}:${who[l.per]}`, l.n, l.ms)) {
-      return refuse(kind === "call" ? "That's the most calls we can start for you for now. Try again later." : "Too many changes from here for now. Try again later.", 429);
+      return refuse(kind === "call" ? "That's the most calls we can start for you for now. Try again later."
+        : kind === "ai" ? "That's as many readings as Earnest can make for you for now. Try again later."
+        : "Too many changes from here for now. Try again later.", 429);
     }
   }
   return null;

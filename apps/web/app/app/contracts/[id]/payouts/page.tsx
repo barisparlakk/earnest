@@ -23,7 +23,9 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
   // Whose memos count as the vault's own: its key, or for a Squads vault (which never signs) the spending-limit member.
   const signers = custody ? custody.members : [c.escrow.vault];
   const activity = sample ? null : await vaultActivity(c.escrow.vault, c.escrow.network, 50, c.escrow.usdcMint, signers);
-  const share = activity?.ok ? contractShare(activity.rows, c.id) : null;
+  // A Squads vault is made for one contract, so everything in it is that contract's. The keypair vault is shared.
+  const own = custody?.kind === "squads";
+  const share = activity?.ok ? contractShare(activity.rows, c.id, { ownVault: own }) : null;
   const dailyUsdc = custody ? (Number(custody.dailyLimitUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 }) : "";
   return (
     <>
@@ -44,14 +46,20 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
           <dt>Token</dt><dd>USDC on Solana {c.escrow.network}, {c.escrow.scale === 1 ? "at full value" : `scaled by ${c.escrow.scale} for the hackathon`}</dd>
           {share && activity?.ok && (
             <>
-              <dt>This contract's share of the vault</dt>
+              <dt>{own ? "This contract's vault" : "This contract's share of the vault"}</dt>
               {activity.rows.some((r) => r.kind === "unchecked")
                 ? <dd className="small">Not worked out just now: Solana didn't return every transaction, so some payments or deposits may be missing from the sum. Reload in a minute.</dd>
-                : <dd className="small">
-                Funded {usdc(share.funded)} by deposits that name it, paid {usdc(share.paid)}, refunded {usdc(share.refunded)}
-                {share.setAside >= 0n ? `, so ${usdc(share.setAside)} USDC is set aside for it` : `, so what it has been paid comes from deposits that don't name it`}
-                {activity.truncated ? `, from the last ${activity.limit} transactions` : ""}. The vault holds the money of every contract that uses it.
-              </dd>}
+                : own
+                  ? <dd className="small">
+                    Funded {usdc(share.funded)}, paid {usdc(share.paid)}, refunded {usdc(share.refunded)}
+                    {share.setAside >= 0n ? `, so ${usdc(share.setAside)} USDC is left in it` : ""}
+                    {activity.truncated ? `, from the last ${activity.limit} transactions` : ""}. This vault holds this contract's money only.
+                  </dd>
+                  : <dd className="small">
+                    Funded {usdc(share.funded)} by deposits that name it, paid {usdc(share.paid)}, refunded {usdc(share.refunded)}
+                    {share.setAside >= 0n ? `, so ${usdc(share.setAside)} USDC is set aside for it` : `, so what it has been paid comes from deposits that don't name it`}
+                    {activity.truncated ? `, from the last ${activity.limit} transactions` : ""}. The vault holds the money of every contract that uses it.
+                  </dd>}
             </>
           )}
         </dl>

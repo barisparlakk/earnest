@@ -78,6 +78,30 @@ export async function pay(c: Contract, units: bigint, memo: string, recipient = 
   return sendAndConfirmTransaction(conn, tx, [kp]);
 }
 
+/**
+ * A deposit into a contract's own vault from the agent key's USDC, with the funding memo the site counts.
+ * For a Squads contract the vault is the multisig's PDA, so its token account is made off curve.
+ * Only for a contract with its own vault: on the shared vault the agent key already holds the money.
+ */
+export function fundInstructions(c: Contract, from: PublicKey, units: bigint, memo: string): TransactionInstruction[] {
+  if (!isSquads(c)) throw new Error(`${c.id} uses the shared vault, which the agent key is. Fund it by sending USDC to ${from.toBase58()}.`);
+  if (units <= 0n) throw new Error("The amount must be above zero.");
+  const mint = new PublicKey(c.escrow.usdcMint);
+  const owner = new PublicKey(c.escrow.vault);
+  const toAta = getAssociatedTokenAddressSync(mint, owner, true);
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(from, toAta, owner, mint),
+    createTransferCheckedInstruction(getAssociatedTokenAddressSync(mint, from), mint, toAta, from, units, 6),
+    memoIx(from, memo),
+  ];
+}
+
+export async function fund(c: Contract, units: bigint, memo: string): Promise<string> {
+  const conn = connection(c.escrow.network);
+  const kp = vault();
+  return sendAndConfirmTransaction(conn, new Transaction().add(...fundInstructions(c, kp.publicKey, units, memo)), [kp]);
+}
+
 /** The balance of one token account before and after a transaction, as the RPC reports it. */
 export interface TokenBalanceView { account: string; mint: string; amount: bigint }
 

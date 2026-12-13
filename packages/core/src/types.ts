@@ -67,7 +67,7 @@ export interface Contract {
     /** The transaction whose memo carries the terms hash, once `escrow open` has run. Not part of the terms. */
     termsTx?: string;
     /**
-     * Opt-in custody in a Squads v4 multisig instead of one key held by the agent. `vault` is then the multisig's
+     * Custody in a Squads v4 multisig instead of one key held by the agent, the default for new contracts. `vault` is then the multisig's
      * vault PDA, which holds the USDC. The team and the maker are the only voting members (`threshold` of them
      * must approve any change); the agent can only pay through a spending limit: at most `dailyLimitUnits` a day,
      * only to the maker's payout wallet. Absent means the keypair vault. Not part of the terms hash: the vault
@@ -186,6 +186,7 @@ export type FindingKind =
   | "agent_offline"
   | "snapshot_gaming"
   | "anomalous_ticker"
+  | "missing_ticker"
   | "loan_sale"
   | "maker_trades"
   | "token_move"
@@ -232,6 +233,10 @@ export interface MakerExplanation {
   venue?: string;
   statement: string;
   callId?: string;
+  /** Set when the maker signed the explanation with a wallet: the address, the ed25519 signature (base64) and the exact text signed. */
+  signer?: string;
+  signature?: string;
+  message?: string;
 }
 
 export type FounderChoice = "approve_hold" | "release_full" | "release_pct";

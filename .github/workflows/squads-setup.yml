@@ -1,0 +1,84 @@
+name: Squads setup
+
+# Gives one contract its own Squads vault, by hand only: never on a schedule or a push.
+# 1. escrow squads <id> --standin   the contract's own 2 of 2 multisig of stand-in team and maker keys,
+#                                    derived from the vault key, with a daily spending limit for the agent
+# 2. escrow fund <id> <USDC>        optional: USDC from the agent key into that vault, with the funding memo
+# 3. escrow open <id>               the terms hash on chain, after which the agent pays the contract
+# Each step moves devnet funds or writes on devnet, so run it only for a contract you mean to open.
+on:
+  workflow_dispatch:
+    inputs:
+      contract_id:
+        description: "Contract id, for example EAR-0006. It must have no custody, no terms on chain and no payments yet."
+        required: true
+      daily:
+        description: "Daily spending limit in USDC. Empty means one day's fee from the contract."
+        required: false
+        default: ""
+      fund:
+        description: "USDC to send from the agent key into the new vault. Empty sends nothing."
+        required: false
+        default: ""
+      open:
+        description: "Write the terms hash on chain after the setup"
+        type: boolean
+        default: true
+
+concurrency:
+  group: earnest-agent-setup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CONTRACT_ID: ${{ inputs.contract_id }}
+      DAILY: ${{ inputs.daily }}
+      FUND: ${{ inputs.fund }}
+      OPEN: ${{ inputs.open }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+    steps:
+      - name: Check the inputs
+        run: |
+          if ! printf '%s' "$CONTRACT_ID" | grep -Eq '^[A-Za-z0-9-]{1,40}$'; then echo "That isn't a contract id."; exit 1; fi
+          for v in "$DAILY" "$FUND"; do
+            if [ -n "$v" ] && ! printf '%s' "$v" | grep -Eq '^[0-9]{1,9}(\.[0-9]{1,6})?$'; then echo "\"$v\" isn't an amount of USDC."; exit 1; fi
+          done
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The devnet vault key, for the length of the run only, readable by the runner alone.
+      - name: Vault key
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          if [ -z "$VAULT_KEY" ]; then echo "The VAULT_KEY secret is missing."; exit 1; fi
+          umask 077
+          mkdir -p keys
+          printf '%s' "$VAULT_KEY" > keys/vault.json
+      - name: Squads custody
+        run: |
+          if [ -n "$DAILY" ]; then pnpm earnest escrow squads "$CONTRACT_ID" --standin --daily "$DAILY"
+          else pnpm earnest escrow squads "$CONTRACT_ID" --standin; fi
+      - name: Fund the vault
+        if: inputs.fund != ''
+        run: pnpm earnest escrow fund "$CONTRACT_ID" "$FUND" --confirm
+      - name: Open the escrow
+        if: inputs.open
+        run: pnpm earnest escrow open "$CONTRACT_ID"
+      - name: Status
+        run: pnpm earnest escrow status "$CONTRACT_ID"
+      - name: Remove the vault key
+        if: always()
+        run: rm -f keys/vault.json

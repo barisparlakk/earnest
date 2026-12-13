@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { agentStatus, getDay, getLedger, listContracts, originOf, verifyDay, type ToolResult } from "@/lib/mcp";
+import { agentStatus, dayBrief, getDay, getLedger, listContracts, originOf, readMakerExplanation, verifyDay, type ToolResult } from "@/lib/mcp";
 
 /**
  * Earnest's read-only MCP server (Streamable HTTP, stateless). Any MCP client can ask what a contract
@@ -54,6 +54,18 @@ function buildServer(origin: string): McpServer {
     inputSchema: { contract_id: contractId.optional() },
     annotations: READ_ONLY,
   }, ({ contract_id }) => safe(() => agentStatus(contract_id)));
+  server.registerTool("day_brief", {
+    title: "A day in brief",
+    description: "A day of a contract in a few plain sentences: what the maker earned, each breach with its hours, what explanations held up, the founder's decision, and who has to do what next.",
+    inputSchema: { contract_id: contractId, day },
+    annotations: READ_ONLY,
+  }, ({ contract_id, day }) => safe(() => dayBrief(origin, contract_id, day)));
+  server.registerTool("read_explanation", {
+    title: "Read a maker's explanation",
+    description: "Reads a market maker's explanation for a breach, written in their own words, into the fields Earnest checks (breach, reason, UTC hours) and returns the exact text the maker's wallet signs to put it on the day. Records nothing and changes no pay.",
+    inputSchema: { contract_id: contractId, day, statement: z.string().max(600).describe("The maker's explanation, in their own words.") },
+    annotations: { ...READ_ONLY, openWorldHint: false },
+  }, ({ contract_id, day, statement }) => safe(() => readMakerExplanation(origin, contract_id, day, statement)));
   return server;
 }
 

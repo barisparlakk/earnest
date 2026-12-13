@@ -2,6 +2,8 @@
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { explanationFields, founderMessage, makerMessage, type FounderChoice } from "@earnest/core";
+import { signText } from "@/lib/wallet";
 
 type Line = { role: "agent" | "user"; text: string; at: string };
 
@@ -15,7 +17,20 @@ export interface CallSetup {
   payUsd: number;
   feeUsd: number;
   vars: Record<string, string | number>;
+  /**
+   * A live contract: what the call agrees is signed in this browser with a wallet on record before it is recorded, the
+   * maker's for an explanation and the founder's for a decision. The breach the call is about, to build the same text the
+   * server checks.
+   */
+  live?: boolean;
+  breach?: { id: string; component: string; venue: string; fromHour: number; toHour: number };
 }
+
+const CHOICES: FounderChoice[] = ["approve_hold", "release_full", "release_pct"];
+const declined = (e: unknown) => {
+  const m = e instanceof Error ? e.message : "";
+  return /reject|denied|declin|cancel/i.test(m) ? "The wallet didn't sign, so nothing was recorded." : m || "The wallet didn't sign, so nothing was recorded.";
+};
 
 const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -33,9 +48,20 @@ function Console({ s }: { s: CallSetup }) {
   const conv = useConversation({
     clientTools: {
       record_explanation: async (p: { category?: string; from_hour?: number; to_hour?: number; venue?: string; statement?: string }) => {
-        const r = await fetch(`${base}/explanations`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        let body: Record<string, unknown> = {
           day: s.day, breachId: s.breachId, category: p.category, fromHour: p.from_hour, toHour: p.to_hour, venue: p.venue, statement: p.statement ?? "", callId: meta.current.id,
-        }) });
+        };
+        if (s.live) {
+          // On a live contract the maker signs what the call agreed before it counts.
+          setNote("Sign the explanation in your wallet.");
+          try {
+            const at = new Date().toISOString();
+            const fields = explanationFields({ category: p.category, fromHour: p.from_hour, toHour: p.to_hour, venue: p.venue, statement: p.statement }, s.breach);
+            const { signer, signature } = await signText(makerMessage({ contractId: s.contractId, day: s.day, ...fields, at }));
+            body = { day: s.day, ...fields, callId: meta.current.id, signer, signature, at };
+          } catch (e) { setNote(""); return `Not recorded: ${declined(e)}`; }
+        }
+        const r = await fetch(`${base}/explanations`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         const j = await r.json();
         if (!r.ok) return `Could not record it: ${j.error}`;
         setPay({ before: j.payBefore, after: j.payAfter });
@@ -44,9 +70,20 @@ function Console({ s }: { s: CallSetup }) {
         return j.say as string;
       },
       record_founder_decision: async (p: { choice?: string; release_pct?: number; statement?: string }) => {
-        const r = await fetch(`${base}/founder`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-          day: s.day, choice: p.choice, releasePct: p.release_pct, statement: p.statement ?? "", callId: meta.current.id,
-        }) });
+        let body: Record<string, unknown> = { day: s.day, choice: p.choice, releasePct: p.release_pct, statement: p.statement ?? "", callId: meta.current.id };
+        if (s.live) {
+          // On a live contract the founder signs the decision before it counts.
+          if (!CHOICES.includes(p.choice as FounderChoice)) return "Not recorded: the decision must be approve_hold, release_full or release_pct.";
+          const choice = p.choice as FounderChoice;
+          const releasePct = choice === "release_pct" ? Math.max(0, Math.min(100, Math.round(Number(p.release_pct) || 0))) : undefined;
+          setNote("Sign the decision in your wallet.");
+          try {
+            const at = new Date().toISOString();
+            const { signer, signature } = await signText(founderMessage({ contractId: s.contractId, day: s.day, choice, releasePct, at }));
+            body = { ...body, choice, releasePct, signer, signature, at };
+          } catch (e) { setNote(""); return `Not recorded: ${declined(e)}`; }
+        }
+        const r = await fetch(`${base}/founder`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         const j = await r.json();
         if (!r.ok) return `Could not record it: ${j.error}`;
         setPay({ before: j.payBefore, after: j.payAfter });
@@ -101,7 +138,11 @@ function Console({ s }: { s: CallSetup }) {
           <span className="small" aria-live="polite">{conv.status === "connecting" ? "Connecting" : conv.status === "connected" ? (conv.isSpeaking ? "Earnest is speaking" : "Listening") : ""}</span>
         </div>
         {error && <p className="small" style={{ color: "var(--stamp)", margin: 0 }}>{error}</p>}
-        <p className="small" style={{ margin: 0 }}>The call runs in this browser. Whoever is at the microphone plays the {s.kind === "maker" ? "maker's desk" : "founder"}.</p>
+        <p className="small" style={{ margin: 0 }}>
+          {s.live
+            ? `The call runs in this browser. What it agrees counts only once it is signed here with the ${s.kind === "maker" ? "maker's" : "founder's"} wallet on record.`
+            : <>The call runs in this browser. Whoever is at the microphone plays the {s.kind === "maker" ? "maker's desk" : "founder"}.</>}
+        </p>
       </div>
       <div className="transcript" aria-live="polite" style={{ alignContent: "start", minHeight: 160, borderLeft: "1px solid var(--rule)", paddingLeft: "clamp(16px, 2vw, 28px)" }}>
         {lines.length === 0 && <p className="small" style={{ margin: 0 }}>The transcript appears here as the call goes, and is saved with the day&rsquo;s statement when it ends.</p>}

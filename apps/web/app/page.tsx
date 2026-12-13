@@ -9,6 +9,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { LedgerGrid } from "@/components/LedgerGrid";
 import { Statement } from "@/components/Statement";
 import { LiveNow } from "@/components/LiveNow";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { getPreview, getView, sealHours, fmtDay, pct, usd, type DayView } from "@/lib/data";
 import { ledgerRows, plural } from "@/lib/ledger";
 
@@ -119,6 +120,11 @@ export default async function Home() {
               )}
             </figcaption>
           </figure>
+        </section>
+
+        {/* ── Data credit ──────────────────────────────────── */}
+        <section className="wrap cg-strip" aria-label="Data source">
+          <CoinGeckoCredit />
         </section>
 
         {/* ── Live now ─────────────────────────────────────── */}

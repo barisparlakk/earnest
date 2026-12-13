@@ -146,15 +146,20 @@ function short(a: string): string {
 export interface ContractShare { funded: bigint; paid: bigint; refunded: bigint; setAside: bigint }
 
 /**
- * The contract's share of a vault that several contracts use, read from the rows: USDC that arrived with its funding
- * memo, and USDC that left in payments and refunds the vault itself wrote for it. Only what is in `rows` counts,
- * and a row whose USDC change couldn't be read adds nothing.
+ * The contract's share of a vault, read from the rows: USDC that arrived with its funding memo, and USDC that left in
+ * payments and refunds the vault itself wrote for it. Only what is in `rows` counts, and a row whose USDC change
+ * couldn't be read adds nothing.
+ *
+ * With `ownVault` (a Squads vault made for this one contract) every deposit is the contract's, so a deposit without a
+ * memo counts as funding too. On a shared vault it counts for no contract, because nothing says whose it is.
  */
-export function contractShare(rows: readonly VaultRow[], contractId: string): ContractShare {
+export function contractShare(rows: readonly VaultRow[], contractId: string, o: { ownVault?: boolean } = {}): ContractShare {
   let funded = 0n, paid = 0n, refunded = 0n;
   for (const r of rows) {
-    if (r.contractId !== contractId || r.vaultUnits === null) continue;
+    if (r.vaultUnits === null) continue;
     const units = BigInt(r.vaultUnits);
+    if (o.ownVault && r.kind === "deposit" && units > 0n) { funded += units; continue; }
+    if (r.contractId !== contractId) continue;
     if (r.kind === "funding" && units > 0n) funded += units;
     else if ((r.kind === "daily" || r.kind === "release") && units < 0n) paid += -units;
     else if (r.kind === "refund" && units < 0n) refunded += -units;
