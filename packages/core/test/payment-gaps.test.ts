@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { judgeDay, NO_TICKER, sampleContract, type MakerExplanation, type Sample } from "../src/index";
+import { judgeDay, NO_TICKER, sampleContract, STALE_GRACE_HOURS, STALE_HELD, type MakerExplanation, type Sample } from "../src/index";
 
 // The two cases from the 13 December review that paid the maker more than the readings support.
 const DAY = "2026-12-09";
@@ -72,10 +72,51 @@ describe("a ticker missing from CoinGecko's answer", () => {
     expect(j.payUsd).toBe(judge(gone).payUsd);
     expect(j.status).toBe("awaiting_founder");
   });
-  it("still accepts a stale ticker as an outage", () => {
-    const stale = day((s, h) => (inHours(h) ? gate(s, (r) => ({ ...r, isStale: true, depthUpUsd: 100, depthDownUsd: 100 })) : s));
-    const j = judge(stale, [ex({ category: "exchange_outage", venue: "gate", statement: "Gate was down." })]);
+});
+
+describe("a stale ticker", () => {
+  // The 13 December no-video review's case: Gate's ticker is marked stale for 15 hours while depth is $100 and the
+  // spread 9%, and the maker says nothing. Before the fix every hour was excused and the day paid $493.15 unasked.
+  const thinStale = (r: Sample["cex"][number]) => ({ ...r, isStale: true, spreadPct: 9, depthUpUsd: 100, depthDownUsd: 100 });
+  const long = day((s, h) => (inHours(h) ? gate(s, thinStale) : s));
+
+  it("past two hours is held, and the day waits for the founder", () => {
+    const j = judge(long);
+    expect(j.payUsd).toBeLessThan(493.15);
+    expect(j.status).toBe("awaiting_founder");
+    const cells = j.cells.filter((x) => x.venue === "gate" && inHours(x.hour));
+    expect(cells.every((x) => x.status === "missed" && x.reason === STALE_HELD)).toBe(true);
+    const f = j.findings.find((x) => x.kind === "stale_ticker");
+    expect(f).toMatchObject({ severity: "serious", venue: "gate", title: "Gate ticker stale with the terms missed in 15 hours" });
+    expect(j.findings.some((x) => x.kind === "exchange_outage")).toBe(false);
+  });
+  it("is not proof of an outage once it runs past two hours", () => {
+    const j = judge(long, [ex({ category: "exchange_outage", venue: "gate", statement: "Gate was down." })]);
+    const f = j.findings.find((x) => x.kind.startsWith("explanation_"))!;
+    expect(f.kind).toBe("explanation_rejected");
+    expect(f.detail).toContain(`stale for more than ${STALE_GRACE_HOURS} hours`);
+    expect(j.payUsd).toBe(judge(long).payUsd);
+    expect(j.status).toBe("awaiting_founder");
+  });
+  it("is held the same when CoinGecko hasn't fetched the ticker for too long", () => {
+    const old = day((s, h) => (inHours(h) ? gate(s, (r) => ({ ...r, lastFetchAt: "2026-12-09T00:00:00Z", spreadPct: 9, depthUpUsd: 100, depthDownUsd: 100 })) : s));
+    const j = judge(old);
+    expect(j.status).toBe("awaiting_founder");
+    expect(j.findings.some((x) => x.kind === "stale_ticker")).toBe(true);
+  });
+  it("up to two hours is still excused as an outage, without asking anyone", () => {
+    const short = day((s, h) => (h === 10 || h === 11 ? gate(s, thinStale) : s));
+    const j = judge(short);
     expect(j.payUsd).toBe(493.15);
+    expect(j.findings.find((x) => x.kind === "exchange_outage")?.hours).toEqual([10, 11]);
+    expect(j.findings.some((x) => x.kind === "stale_ticker")).toBe(false);
+  });
+  it("doesn't count hours the maker met anyway, or hours a market-wide crash excuses", () => {
+    const met = day((s, h) => (inHours(h) ? gate(s, (r) => ({ ...r, isStale: true })) : s));
+    expect(judge(met).payUsd).toBe(493.15);
+    const crash = long.map((s) => ({ ...s, market: { ...s.market, solChange1hPct: -6 } }));
+    expect(judge(crash).findings.some((x) => x.kind === "stale_ticker")).toBe(false);
+    expect(judge(crash).payUsd).toBe(493.15);
   });
 });
 

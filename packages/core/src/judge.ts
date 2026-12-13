@@ -64,6 +64,17 @@ function looksDown(c: Contract, s: Sample, r: Sample["cex"][number]): boolean {
   return r.isStale || fetchAgeMin > c.rules.staleMinutes;
 }
 
+/** Why an hour is excused when CoinGecko showed the venue down. */
+export const STALE_EXCUSE = "Exchange looked down: CoinGecko marked the ticker stale";
+/** Why a stale hour past the allowance is held: a pair nobody quotes can look stale too. */
+export const STALE_HELD = "Ticker stale for longer than an outage is taken on trust, so the founder decides";
+/**
+ * Hours a day in which a stale ticker on one venue is excused as an exchange outage without asking anyone.
+ * Past that, a stale ticker is also what a thinly traded pair looks like when the maker stops quoting, so the
+ * hours are held and the day goes to the founder, the same as a ticker missing from CoinGecko's answer.
+ */
+export const STALE_GRACE_HOURS = 2;
+
 /** Why an hour with readings but no ticker for the venue is held: nobody could see the maker's book. */
 export const NO_TICKER = "No ticker for this venue in CoinGecko's answer, so the liquidity couldn't be seen";
 
@@ -92,8 +103,8 @@ function cexPoints(c: Contract, s: Sample, k: CexVenueKpi, crash: boolean): Poin
   const depthOk = depth !== null && depth >= k.minDepthUsd;
   const judge = (ok: boolean): { status: HourStatus; reason?: string } => {
     if (ok) return { status: "met" };
-    if (outage) return { status: "excused", reason: "Exchange looked down: CoinGecko marked the ticker stale" };
     if (crash) return { status: "excused", reason: "Market-wide drop in this hour" };
+    if (outage) return { status: "excused", reason: STALE_EXCUSE };
     return { status: "missed" };
   };
   return [
@@ -220,6 +231,17 @@ export function judgeDay(input: JudgeInput): DayJudgment {
     }
   }
 
+  // A stale ticker excuses an hour only up to STALE_GRACE_HOURS a day on one venue. Past that, every stale hour
+  // that would have missed is held, and the day waits for the founder.
+  const staleHeld = new Map<string, number[]>();
+  for (const k of c.venues.cex) {
+    const stale = cells.filter((x) => x.venue === k.exchangeId && x.status === "excused" && x.reason === STALE_EXCUSE);
+    const hours = [...new Set(stale.map((x) => x.hour))].sort((a, b) => a - b);
+    if (hours.length <= STALE_GRACE_HOURS) continue;
+    for (const x of stale) { x.status = "missed"; x.reason = STALE_HELD; }
+    staleHeld.set(k.exchangeId, hours);
+  }
+
   // Findings about conditions outside the maker's control.
   if (crashHours.size) {
     const hrs = [...crashHours].sort((a, b) => a - b);
@@ -243,10 +265,17 @@ export function judgeDay(input: JudgeInput): DayJudgment {
     });
   }
   for (const k of c.venues.cex) {
-    const hrs = [...new Set(points.filter((p) => p.venue === k.exchangeId && p.outage).map((p) => p.hour))].sort((a, b) => a - b);
-    if (hrs.length) findings.push({
-      kind: "exchange_outage", severity: "info", venue: k.exchangeId, hours: hrs,
-      title: `${k.exchangeName} looked down in ${hrs.length} hour${hrs.length > 1 ? "s" : ""}`,
+    const held = staleHeld.get(k.exchangeId);
+    if (held) findings.push({
+      kind: "stale_ticker", severity: "serious", venue: k.exchangeId, hours: held,
+      title: `${k.exchangeName} ticker stale with the terms missed in ${held.length} hours`,
+      detail: `CoinGecko marked ${k.exchangeName}'s ${c.token.symbol} ticker stale, or hadn't fetched it for over ${c.rules.staleMinutes} minutes, in ${hrs(held)} UTC, and the terms weren't met. Up to ${STALE_GRACE_HOURS} such hours a day are excused as an exchange outage. Longer than that, a stale ticker is also what a thinly traded pair looks like when nobody is quoting it, so those hours aren't paid as met and the day waits for the founder. The maker can explain them.`,
+      evidence: { hours: held.length, graceHours: STALE_GRACE_HOURS },
+    });
+    const hrsDown = [...new Set(points.filter((p) => p.venue === k.exchangeId && p.outage).map((p) => p.hour))].filter((h) => !held?.includes(h)).sort((a, b) => a - b);
+    if (hrsDown.length) findings.push({
+      kind: "exchange_outage", severity: "info", venue: k.exchangeId, hours: hrsDown,
+      title: `${k.exchangeName} looked down in ${hrsDown.length} hour${hrsDown.length > 1 ? "s" : ""}`,
       detail: `CoinGecko marked the ticker stale, or hadn't fetched it from the exchange for over ${c.rules.staleMinutes} minutes. The maker can't be blamed for an exchange outage.`,
     });
     const anomalies = points.filter((p) => p.venue === k.exchangeId && p.anomaly && p.component === "spread").length;
@@ -337,13 +366,16 @@ export function judgeDay(input: JudgeInput): DayJudgment {
       let signs = 0;
       const fresh: number[] = [];
       const pool = window.filter((x) => x.component === "pool");
-      for (const x of window.filter((y) => y.component !== "pool")) {
+      const heldStale = window.filter((y) => y.reason === STALE_HELD);
+      for (const x of window.filter((y) => y.component !== "pool" && y.reason !== STALE_HELD)) {
         const d = down(x.venue, x.hour);
         signs += d.n;
         if (d.share >= 0.5) excused.push(x); else fresh.push(x.hour);
       }
       accepted = excused.length > 0;
-      const poolNote = pool.length ? " An exchange outage doesn't move liquidity in an onchain pool, so the pool hours stay missed." : "";
+      const poolNote = (pool.length ? " An exchange outage doesn't move liquidity in an onchain pool, so the pool hours stay missed." : "")
+        + (heldStale.length && (accepted || heldStale.length < window.length - pool.length)
+          ? ` The ticker was stale for more than ${STALE_GRACE_HOURS} hours, which a pair nobody quotes looks like too, so ${hrs([...new Set(heldStale.map((x) => x.hour))])} UTC stay with the founder.` : "");
       why = accepted
         ? `CoinGecko shows the venue down in at least half the readings of ${hrs(excused.map((x) => x.hour))} UTC (${signs} stale readings), so ${excused.length > 1 ? "those hours are" : "that hour is"} excused.`
           + (fresh.length ? ` In ${hrs(fresh)} UTC most readings were fresh, so ${fresh.length > 1 ? "they stay" : "it stays"} missed.` : "") + poolNote
@@ -351,6 +383,8 @@ export function judgeDay(input: JudgeInput): DayJudgment {
           ? "An exchange outage doesn't move liquidity in an onchain pool, so it can't excuse a pool shortfall."
           : signs
             ? `CoinGecko marked the ticker stale in only ${signs} reading${signs > 1 ? "s" : ""}, short of half of any missed hour, so the outage claim doesn't cover the breach.${poolNote}`
+            : heldStale.length
+              ? `CoinGecko marked the ticker stale for more than ${STALE_GRACE_HOURS} hours. That long, a stale ticker is also what a pair nobody is quoting looks like, so it isn't proof of an outage. The founder decides these hours.${pool.length ? " An exchange outage doesn't move liquidity in an onchain pool, so the pool hours stay missed." : ""}`
             : window.some((x) => x.reason === NO_TICKER)
               ? `CoinGecko never marked the ticker stale in that window: it was missing from the answer. A missing ticker is also what a desk that stopped quoting looks like, so it isn't proof of an outage. The founder decides these hours.${poolNote}`
               : `CoinGecko showed the exchange trading normally in that window, with fresh tickers, so the outage claim isn't supported.${poolNote}`;
@@ -484,7 +518,7 @@ export function judgeDay(input: JudgeInput): DayJudgment {
 
   const proposedPay = round2(fee * score);
   const heldShare = fee ? (fee - proposedPay) / fee : 0;
-  const needsFounder = loanBreach || thin || unseenHours > 0 || heldShare > c.rules.founderApprovalHoldPct / 100;
+  const needsFounder = loanBreach || thin || unseenHours > 0 || staleHeld.size > 0 || heldShare > c.rules.founderApprovalHoldPct / 100;
   const founder = input.founder && input.founder.day === day ? input.founder : undefined;
   let payUsd = proposedPay;
   if (founder) {

@@ -5,6 +5,7 @@ import { CoinGeckoCredit } from "../CoinGeckoCredit";
 import { AppHeader } from "./AppHeader";
 import { AgentStatus } from "./AgentStatus";
 import { ContractTitle } from "./ContractTitle";
+import { Custody } from "./Custody";
 import { fmtDay, fmtTime, pct, sealHours, usd, type View } from "@/lib/data";
 import { ledgerRows, plural, recordedWords, tidyFinding, waitingNotice } from "@/lib/ledger";
 import { canWrite } from "@/lib/write";
@@ -60,6 +61,7 @@ export function Overview({ v }: { v: View }) {
           ))}
         </div>
         <AgentStatus v={v} />
+        {!sample && <p className="small" style={{ margin: "14px 0 0" }}>Escrow: <Custody c={c} /> <Link className="link" href={`${base}/payouts`}>Payouts</Link></p>}
 
         {today && (
           <section style={{ marginTop: 56 }}>

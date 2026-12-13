@@ -193,7 +193,7 @@ async function main() {
           conn: connection(c.escrow.network), feePayer: agent, team: teamKey, maker: makerKey, agent: agent.publicKey,
           mint: new PublicKey(c.escrow.usdcMint), makerPayout: new PublicKey(c.maker.payoutWallet), dailyUnits,
         });
-        await store.saveContract({ ...c, escrow: { ...c.escrow, vault: made.vault, custody: made.custody } });
+        await store.saveContract({ ...c, escrow: { ...c.escrow, vault: made.vault, custody: { ...made.custody, ...(derived ? { standinMembers: true } : {}) } } });
         console.log(`Squads custody for ${c.id}: https://explorer.solana.com/address/${made.custody.multisig}?cluster=devnet`);
         console.log(`  vault ${made.vault} (hold the USDC; fund its token account)`);
         console.log(`  the agent (${agent.publicKey.toBase58()}) can pay ${Number(dailyUnits) / 1e6} USDC a day, only to ${c.maker.payoutWallet}`);

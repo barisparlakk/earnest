@@ -51,7 +51,7 @@ export default async function Makers() {
           <div className="three">
             {[
               ["Market-wide drops", `If SOL or BTC falls ${c.rules.marketCrashPct}% or more within an hour, every miss in that hour is excused. Nobody holds a book through that.`],
-              ["Exchange outages", `When CoinGecko marks a ticker stale, or last fetched it from the exchange more than ${c.rules.staleMinutes} minutes before our reading, the exchange is treated as down and the miss is excused. A quiet book that simply hasn't traded isn't an outage.`],
+              ["Exchange outages", `When CoinGecko marks a ticker stale, or last fetched it from the exchange more than ${c.rules.staleMinutes} minutes before our reading, the exchange is treated as down and the miss is excused, up to two hours a day on one exchange. A quiet book that simply hasn't traded isn't an outage. Past two hours a stale ticker is held for the founder, since a pair nobody quotes can look stale too; you can explain it.`],
               ["Gaps in our own recording", "If Earnest records nothing in an hour, the hour counts in your favour. A gap on our side is never held against you, though a day with readings in under half its hours waits for the founder before anything is paid."],
               ["Maintenance you announce", `${c.rules.graceHoursPerMonth} grace hours a month for rebalancing or upgrades. Claim them on the breach call and they are taken off the month's allowance.`],
               ["Short dips", "One bad reading doesn't fail an hour. An hour is met when at least half of its readings that weren't excused met the term."],
@@ -90,7 +90,7 @@ export default async function Makers() {
                 team has to send you there. The agent says it is an AI, reads you the venue, the hours and the readings, and asks what happened.
               </p>
               <dl className="kv" style={{ marginTop: 6 }}>
-                <dt>Exchange outage</dt><dd>Excuses each breach hour in which the exchange&rsquo;s ticker was stale or missing in at least half the readings. Not a pool shortfall</dd>
+                <dt>Exchange outage</dt><dd>Excuses each breach hour in which the exchange&rsquo;s ticker was stale in at least half the readings, when the day&rsquo;s stale hours stay within two. A missing ticker or a longer stale stretch goes to the founder. Not a pool shortfall</dd>
                 <dt>Market move</dt><dd>Excuses the breach hours SOL or BTC fell hard in. The token&rsquo;s own fall covers a depth or pool hour only as far as the fall itself</dd>
                 <dt>Maintenance</dt><dd>Accepted while grace hours remain this month</dd>
                 <dt>Anything else</dt><dd>Written down for the founder, who can still release the money</dd>

@@ -4,6 +4,7 @@ import { ContractTitle } from "@/components/app/ContractTitle";
 import { TableScroll } from "@/components/TableScroll";
 import { FundEscrow } from "@/components/app/FundEscrow";
 import { VaultActivity } from "@/components/app/VaultActivity";
+import { Custody } from "@/components/app/Custody";
 import { dailyFeeUsd, usdToUnits } from "@earnest/core";
 import { fmtDay, fmtTime, viewOr404, short, usd } from "@/lib/data";
 import { contractShare, usdc, vaultActivity } from "@/lib/solana";
@@ -26,7 +27,6 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
   // A Squads vault is made for one contract, so everything in it is that contract's. The keypair vault is shared.
   const own = custody?.kind === "squads";
   const share = activity?.ok ? contractShare(activity.rows, c.id, { ownVault: own }) : null;
-  const dailyUsdc = custody ? (Number(custody.dailyLimitUnits) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 }) : "";
   return (
     <>
       <AppHeader contractId={c.id} sample={v.source === "preview"} standin={!!v.contract.standin} tab="payouts" />
@@ -35,12 +35,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
         <dl className="kv" style={{ marginBottom: 36 }}>
           <dt>Escrow vault</dt><dd className="code">{c.escrow.vault}</dd>
           <dt>Custody</dt>
-          {custody ? (
-            <dd>
-              Squads multisig, team and maker {custody.threshold} of 2 (<a className="link" href={`https://explorer.solana.com/address/${custody.multisig}${cluster}`} target="_blank" rel="noreferrer">multisig</a>).
-              {" "}The agent can pay at most {dailyUsdc} USDC a day, only to the maker (<a className="link" href={`https://explorer.solana.com/address/${custody.spendingLimit}${cluster}`} target="_blank" rel="noreferrer">spending limit</a>).
-            </dd>
-          ) : <dd>One key held by the agent{c.escrow.network === "devnet" ? " (devnet)" : ""}</dd>}
+          <dd><Custody c={c} /></dd>
           <dt>Pays to</dt><dd className="code">{c.maker.payoutWallet}</dd>
           <dt>One day's fee</dt><dd>{usdc(dailyUnits)} USDC ({dailyUnits.toString()} units)</dd>
           <dt>Token</dt><dd>USDC on Solana {c.escrow.network}, {c.escrow.scale === 1 ? "at full value" : `scaled by ${c.escrow.scale} for the hackathon`}</dd>
