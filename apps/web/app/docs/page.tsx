@@ -224,6 +224,7 @@ pnpm agent                      # record, judge and settle, until you stop it`}<
                     <tr><td className="code">get_day</td><td>One day: status, score, pay and held, hours recorded, each term&rsquo;s met share, findings, the founder&rsquo;s decision, maker explanations, and for a paid day the evidence sha256, memo and transaction</td></tr>
                     <tr><td className="code">get_ledger</td><td>One row per day: status, score, pay, held, hours recorded and the payment signature</td></tr>
                     <tr><td className="code">verify_day</td><td>Hashes a paid day&rsquo;s saved evidence and compares it with the memo read from the Solana transaction. A day not paid on chain says why it can&rsquo;t be checked</td></tr>
+                    <tr><td className="code">list_notices</td><td>The notices the agent sent the maker and the founder on a contract, newest first: breaches, days waiting on the founder and payments, with when each was sent and how it was delivered. <span className="code">to</span> keeps one party&rsquo;s</td></tr>
                     <tr><td className="code">agent_status</td><td>Time and age of the last reading, readings today, and any GitHub Actions run in progress or queued</td></tr>
                   </tbody>
                 </table>

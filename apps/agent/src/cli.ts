@@ -10,6 +10,7 @@ import { balances, connection, fund, initVault, paidOnChain, pay, vault, writeMe
 import { fundMemo, openRefusal, parseUsdc, standinMemberKeys, usdcText } from "./custody";
 import { createSquadsCustody, isSquads, limitState, squadsRefundProposal } from "./squads";
 import { settleDue } from "./settle";
+import { notifyDue } from "./notify";
 import { checkVoice, setupVoice, updateVoice } from "./voice";
 import { createBookStandin, createStandin } from "./standin";
 import { DATA_DIR, loadKeypair, log } from "./paths";
@@ -74,6 +75,9 @@ async function run(args: string[]) {
       // A contract added through the web app is recorded but never paid until its escrow is opened.
       // Contracts past their last day are included, so the final day is still paid after it closes.
       for (const c of (await live()).filter((x) => x.escrow.termsTx)) await settleDue(store, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
+      // Then tell the maker and the founder what they should hear about: a new breach, a day that waits on the founder,
+      // a payment that went out. Retired contracts still hear about their last days.
+      for (const c of await live()) await notifyDue(store, c).catch((e) => log(`${c.id}: notices failed: ${(e as Error).message}`));
     }
     const wait = 120 + Math.random() * 420;
     if (Date.now() + wait * 1000 >= until) break;
@@ -288,6 +292,15 @@ async function main() {
       return;
     }
 
+    case "notify": {
+      // What the agent would tell the maker and the founder now, or (without --dry) send it, as the run loop does.
+      const c = await pick(sub && !sub.startsWith("--") ? sub : undefined);
+      const r = await notifyDue(store, c, { dryRun: process.argv.includes("--dry") });
+      if (!r.length) console.log("Nothing to tell anyone: no new breach, day waiting on the founder or payment in the last 36 hours.");
+      for (const n of r) console.log(`\n${n.dueAt}  to ${n.to.join(" and ")}  ${"at" in n ? `sent ${n.at} (${n.source})` : "not sent (--dry)"}\n${n.subject}\n${n.body}`);
+      return;
+    }
+
     case "founder": {
       // The founder's ruling on a held day, for a contract whose founder decides outside the web app
       // (a stand-in's founder is its operator). Recorded like a decision made on the founder's call.
@@ -372,6 +385,8 @@ async function main() {
   pnpm earnest escrow squads-refund <id> --confirm --standin | --team-key <file> [--maker-key <file>]
                                       the same for Squads custody: a proposal the team and the maker approve
   pnpm earnest settle [id] [--dry]    pay closed days now
+  pnpm earnest notify [id] [--dry]    tell the maker and the founder what is new (breaches, a day waiting on the
+                                      founder, payments), as the run loop does after each settle round
   pnpm earnest ledger [id]            every day's score in the terminal
   pnpm earnest verify <id> <day> --remote [--site <url>]
                                       check a paid day from public sources: hash the day's evidence, read the

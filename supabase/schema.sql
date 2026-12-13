@@ -9,7 +9,7 @@ create table if not exists contracts (
 );
 
 -- Every reading, event, trade, explanation, founder decision, call and settlement, one row each.
--- stream is one of: samples, events, trades, explanations, founder, calls, settlements, evidence, raw.
+-- stream is one of: samples, events, trades, explanations, founder, calls, settlements, evidence, raw, notices.
 -- raw holds the trimmed CoinGecko responses behind each reading; pages never load it whole, they read one day at a time by t.
 -- key is the row's id (settlements, which have none, use day:kind:at), so writing a row twice keeps one.
 -- seq keeps insertion order; t is the row's own time, for looking around in the dashboard only.

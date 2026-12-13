@@ -7,6 +7,7 @@ export function AppHeader({ contractId, sample, standin, tab }: { contractId: st
     { k: "overview", href: base, label: "Overview" },
     { k: "statements", href: `${base}/statements`, label: "Statements" },
     { k: "calls", href: `${base}/calls`, label: "Calls" },
+    { k: "notices", href: `${base}/notices`, label: "Notices" },
     { k: "payouts", href: `${base}/payouts`, label: "Payouts" },
     { k: "terms", href: `${base}/terms`, label: "Terms" },
   ];

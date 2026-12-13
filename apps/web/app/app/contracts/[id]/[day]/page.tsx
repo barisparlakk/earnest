@@ -11,8 +11,9 @@ import { DayBrief } from "@/components/app/DayBrief";
 import { MakerExplain } from "@/components/app/MakerExplain";
 import { dayBrief, hh } from "@earnest/core";
 import { aiEnabled } from "@/lib/ai";
-import { firstRowAt, fmtDay, viewOr404 } from "@/lib/data";
+import { firstRowAt, fmtDay, fmtTime, viewOr404 } from "@/lib/data";
 import { paidFigures } from "@/lib/ledger";
+import { PARTY_LABEL, noticesOf } from "@/lib/notices";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,7 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
   // on chain). On a live contract only a day not yet paid takes one.
   const canExplain = j.breaches.length > 0 && (v.source === "preview" || (j.status !== "settled" && (v.contract.maker.wallets.length > 0 || !!v.contract.maker.payoutWallet)));
   const makerWallets = v.source === "preview" ? undefined : [...new Set([...v.contract.maker.wallets, v.contract.maker.payoutWallet].filter(Boolean))];
+  const told = (await noticesOf(v)).filter((n) => n.day === day && n.kind !== "paid").reverse();
   const label = { depth: "±2% depth", spread: "Spread", pool: "Pool liquidity" } as const;
   return (
     <>
@@ -51,6 +53,13 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
           </nav>
         </ContractTitle>
         <DayBrief contractId={v.contract.id} day={day} initial={dayBrief(v.contract, j)} ai={aiEnabled()} />
+        {told.length > 0 && (
+          <p className="small" style={{ margin: "0 0 22px", maxWidth: "52em" }}>
+            The agent told {[...new Set(told.flatMap((n) => n.to))].map((p) => PARTY_LABEL(v, p)).join(" and ")} about this day on its own:{" "}
+            {told.map((n, k) => <span key={n.id}>{k > 0 ? "; " : ""}{n.kind === "breach" ? "a breach" : "the founder's decision"} at {fmtTime(n.at)}</span>)}.{" "}
+            <Link className="link" href={`${base}/notices`}>Read the notices</Link>
+          </p>
+        )}
         <Statement c={v.contract} d={d} />
         {rawFrom && <div style={{ marginTop: 20 }}><RawDownload contractId={v.contract.id} day={day} keptFrom={rawLate} /></div>}
         {canSign && (
