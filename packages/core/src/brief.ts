@@ -1,7 +1,7 @@
 /**
  * A day in a few plain sentences: what the maker earned, what went wrong, what was explained and what is waiting
  * on whom. Built from the judgment alone, so it says nothing the statement doesn't. The web app can ask a language
- * model to word it better, and keeps the model's wording only when every amount and percentage in it is one the facts hold.
+ * model to word it better, and keeps the model's wording only when every amount, percentage, time and venue in it is one the facts hold.
  */
 import { hh, venueName } from "./judge";
 import type { Component, Contract, DayJudgment, HourCell } from "./types";

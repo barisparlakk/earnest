@@ -8,6 +8,7 @@ import { Custody } from "@/components/app/Custody";
 import { dailyFeeUsd, usdToUnits } from "@earnest/core";
 import { fmtDay, fmtTime, viewOr404, short, usd } from "@/lib/data";
 import { contractShare, usdc, vaultActivity } from "@/lib/solana";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 
 export const dynamic = "force-dynamic";
 
@@ -94,6 +95,7 @@ export default async function Payouts({ params }: { params: Promise<{ id: string
             </>
           )}
         </div>
+        <CoinGeckoCredit sample={v.source === "preview"} style={{ marginTop: 48 }} />
       </main>
     </>
   );
