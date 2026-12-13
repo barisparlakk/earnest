@@ -272,3 +272,9 @@ details.faq p { margin: 12px 0 0; max-width: 46em; color: var(--ink-2); }
 .howto summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 520; }
 .howto p { margin: 0 0 10px; max-width: 46em; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .howto-swatch { display: inline-block; width: 18px; height: 14px; vertical-align: -2px; margin: 0 2px 0 4px; }
+
+/* Landing page: one line per live contract. */
+.live-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, auto); gap: 12px clamp(20px, 3vw, 40px); align-items: center; padding: 18px 0; border-top: 1px solid var(--rule-strong); }
+.live-row:last-child { border-bottom: 1px solid var(--rule-strong); }
+.live-links { display: flex; flex-wrap: wrap; column-gap: 22px; }
+@media (max-width: 860px) { .live-row { grid-template-columns: minmax(0, 1fr); } }

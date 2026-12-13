@@ -1,10 +1,10 @@
 import path from "node:path";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import {
   asPaid, buildLedger, generatePreview, sampleContract, usdToUnits,
   type CallRecord, type FounderDecision, type HourCell, type Ledger, type LedgerDay, type MakerExplanation, type Settlement,
 } from "@earnest/core";
-import { openStore } from "@earnest/core/store";
+import { openStore, supabaseEnv } from "@earnest/core/store";
 import type { SealHour } from "./seal";
 import { visitorId } from "./visitor";
 
@@ -92,6 +92,32 @@ export async function getView(id?: string, visitor?: string): Promise<View | nul
   if (!data) return null;
   const l = await buildLedger({ ...data, now: new Date().toISOString() });
   return { ...l, days: l.days.map(withSig), source: "live", ...lastOf(data.samples) };
+}
+
+/**
+ * When a day's first row in `stream` was taken, or null when it has none (or the store can't be read). On Supabase that
+ * is one query for one timestamp, so a day's raw answers, which are large, are never pulled just to see whether they exist.
+ */
+export async function firstRowAt(id: string, stream: "raw" | "samples", day: string): Promise<string | null> {
+  try {
+    const sb = supabaseEnv();
+    if (!sb) {
+      const rows = await openStore(DATA_DIR).readDay<{ t?: string }>(id, stream, day);
+      return rows.reduce<string | null>((m, r) => (r.t && (!m || r.t < m) ? r.t : m), null);
+    }
+    const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    const res = await fetch(
+      `${sb.url.replace(/\/+$/, "")}/rest/v1/records?select=t&contract_id=eq.${encodeURIComponent(id)}&stream=eq.${stream}` +
+        `&t=gte.${day}T00:00:00Z&t=lt.${next}T00:00:00Z&order=t.asc&limit=1`,
+      { headers: { apikey: sb.serviceKey, Authorization: `Bearer ${sb.serviceKey}` }, cache: "no-store", signal: AbortSignal.timeout(8000) },
+    );
+    if (!res.ok) return null;
+    const rows = (await res.json()) as { t: string | null }[];
+    return rows[0]?.t ?? null;
+  } catch (e) {
+    unstable_rethrow(e);
+    return null;
+  }
 }
 
 const lastOf = (xs: { t: string }[]) => ({

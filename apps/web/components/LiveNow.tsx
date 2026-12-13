@@ -1,0 +1,123 @@
+import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import type { Breach } from "@earnest/core";
+import { fmtDay, getView, liveContracts, pct, usd } from "@/lib/data";
+
+/** What the landing page shows for one live contract. Plain data, so it can sit in a cache. */
+interface LiveRow {
+  id: string;
+  title: string;
+  /** The latest day with a confirmed payment, if there is one yet. */
+  paid: null | { day: string; score: number; payUsd: number; heldUsd: number; reason: string | null; signature: string; network: "devnet" | "mainnet-beta" };
+  lastReadingAt: string | null;
+}
+
+const TTL_MS = 60_000;
+let cached: { at: number; rows: LiveRow[] } | null = null;
+
+const COMPONENT_WORDS = { spread: "spread", depth: "depth", pool: "pool liquidity" } as const;
+const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+/** "Bybit depth missed at 23:00 UTC": the first breach of the day, with a count of the others. */
+function reasonFor(breaches: Breach[]): string | null {
+  if (!breaches.length) return null;
+  const b = [...breaches].sort((x, y) => x.fromHour - y.fromHour)[0];
+  const when = b.toHour === b.fromHour ? `at ${hh(b.fromHour)} UTC` : `from ${hh(b.fromHour)} to ${hh(b.toHour + 1)} UTC`;
+  const rest = breaches.length - 1;
+  const what = b.component === "pool" && /pool/i.test(b.venueName) ? "liquidity" : COMPONENT_WORDS[b.component];
+  return `${b.venueName} ${what} missed ${when}${rest ? `, and ${rest} more ${rest === 1 ? "breach" : "breaches"}` : ""}`;
+}
+
+/**
+ * Every live contract that hasn't been retired, newest first. Empty when no store is set up or it can't be read:
+ * the landing page then simply has no section. Kept for a minute in this process, so a busy page reads the store once.
+ */
+async function liveRows(): Promise<LiveRow[]> {
+  if (cached && Date.now() - cached.at < TTL_MS) return cached.rows;
+  try {
+    const live = (await liveContracts()).filter((c) => !c.sample && !c.retired).reverse();
+    const rows = (await Promise.all(live.map(async (c): Promise<LiveRow | null> => {
+      const v = await getView(c.id);
+      if (!v) return null;
+      const paid = [...v.days].reverse().find((d) => d.judgment.status === "settled" && d.signature);
+      return {
+        id: c.id,
+        title: `${c.token.symbol} with ${c.maker.name}`,
+        paid: paid ? {
+          day: paid.judgment.day, score: paid.judgment.score, payUsd: paid.judgment.payUsd, heldUsd: paid.judgment.heldUsd,
+          reason: paid.judgment.heldUsd > 0 ? reasonFor(paid.judgment.breaches) : null,
+          signature: paid.signature!, network: paid.settlement?.network ?? c.escrow.network,
+        } : null,
+        lastReadingAt: v.lastReadingAt,
+      };
+    }))).filter((r): r is LiveRow => r !== null);
+    cached = { at: Date.now(), rows };
+    return rows;
+  } catch (e) {
+    unstable_rethrow(e);
+    return [];
+  }
+}
+
+function ago(iso: string, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  if (min < 1) return "less than a minute ago";
+  if (min < 60) return `${min} ${min === 1 ? "minute" : "minutes"} ago`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} ${h === 1 ? "hour" : "hours"} ago`;
+  return `${Math.round(h / 24)} days ago`;
+}
+
+const linkStyle = { display: "inline-flex", alignItems: "center", minHeight: 44 } as const;
+
+/** Live contracts and their latest paid day, read on the server. Renders nothing when there are none to show. */
+export async function LiveNow() {
+  const rows = await liveRows();
+  if (!rows.length) return null;
+  const now = Date.now();
+  return (
+    <section id="live" className="wrap section" aria-labelledby="live-h">
+      <div className="section-head">
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <span className="marker">Live now</span>
+          <h2 id="live-h" className="h2">Live contracts, and the last day each was paid.</h2>
+        </div>
+        <p className="lede">
+          These read real order books and pools, and pay in devnet USDC. Each line is the last day the agent paid, with the Solana
+          transaction that carries its evidence hash.
+        </p>
+      </div>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {rows.map((r) => (
+          <li key={r.id} className="live-row">
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="h3">{r.title}</span>
+              <span className="small">{r.id}{r.lastReadingAt && <>, last reading <time dateTime={r.lastReadingAt} title={new Date(r.lastReadingAt).toISOString().slice(0, 16).replace("T", " ") + " UTC"}>{ago(r.lastReadingAt, now)}</time></>}</span>
+            </div>
+            {r.paid ? (
+              <>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="num" style={{ fontWeight: 540 }}>{fmtDay(r.paid.day, { day: "numeric", month: "long" })}: {pct(r.paid.score)} earned</span>
+                  <span className="small num">
+                    {usd(r.paid.payUsd)} paid{r.paid.heldUsd > 0 && <>, {usd(r.paid.heldUsd)} held{r.paid.reason ? ` (${r.paid.reason})` : ""}</>}
+                  </span>
+                </div>
+                <div className="live-links">
+                  <Link className="link" style={linkStyle} href={`/app/contracts/${r.id}/${r.paid.day}`}>Read the statement</Link>
+                  <a className="link" style={linkStyle} href={`https://explorer.solana.com/tx/${r.paid.signature}${r.paid.network === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">See the payment on Solana</a>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="small">No day has been paid yet.</span>
+                <div className="live-links">
+                  <Link className="link" style={linkStyle} href={`/app/contracts/${r.id}`}>Open the contract</Link>
+                </div>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

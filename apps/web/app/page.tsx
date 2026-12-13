@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Seal } from "@/components/Seal";
 import { Microprint } from "@/components/Microprint";
@@ -5,8 +6,12 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { LedgerGrid } from "@/components/LedgerGrid";
 import { Statement } from "@/components/Statement";
+import { LiveNow } from "@/components/LiveNow";
 import { getPreview, sealHours, fmtDay, pct, usd } from "@/lib/data";
 import { ledgerRows, plural } from "@/lib/ledger";
+
+/** Revalidated every minute; the live section reads the store on the server and is left out when there is none. */
+export const revalidate = 60;
 
 export default async function Home() {
   const pv = await getPreview();
@@ -65,6 +70,9 @@ export default async function Home() {
             </figcaption>
           </figure>
         </section>
+
+        {/* ── Live now ─────────────────────────────────────── */}
+        <Suspense fallback={null}><LiveNow /></Suspense>
 
         {/* ── Problem ──────────────────────────────────────── */}
         <section className="wrap section">

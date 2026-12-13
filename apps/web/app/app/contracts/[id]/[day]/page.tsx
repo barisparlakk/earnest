@@ -7,11 +7,9 @@ import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { Transcript } from "@/components/app/Transcript";
 import { FounderSign } from "@/components/app/FounderSign";
 import { RawDownload } from "@/components/app/RawDownload";
-import { fmtDay, viewOr404 } from "@/lib/data";
+import { firstRowAt, fmtDay, viewOr404 } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
-
-const RAW_SINCE = "2026-12-13";
 
 export default async function DayPage({ params }: { params: Promise<{ id: string; day: string }> }) {
   const { id, day } = await params;
@@ -24,6 +22,10 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
   const base = `/app/contracts/${v.contract.id}`;
   const calls = v.calls.filter((c) => c.day === day);
   const j = d.judgment;
+  // CoinGecko's answers are kept with each reading since 22:39 UTC on 12 December. Offer them for any day that has some,
+  // and say so when they start after the day's first reading.
+  const [rawFrom, readingFrom] = v.source === "preview" ? [null, null] : await Promise.all([firstRowAt(v.contract.id, "raw", day), firstRowAt(v.contract.id, "samples", day)]);
+  const rawLate = rawFrom && readingFrom && rawFrom > readingFrom ? rawFrom : null;
   // A live contract takes a signed decision only from its founder's wallet, so without one there is nothing to sign with.
   const canSign = j.status !== "open" && (j.status === "awaiting_founder" || j.heldUsd > 0) && (v.source === "preview" || !!v.contract.team.founderWallet);
   return (
@@ -37,8 +39,7 @@ export default async function DayPage({ params }: { params: Promise<{ id: string
           </nav>
         </ContractTitle>
         <Statement c={v.contract} d={d} />
-        {/* CoinGecko's answers are kept with each reading from 13 December on; earlier readings carry only their hash. */}
-        {v.source !== "preview" && day >= RAW_SINCE && <div style={{ marginTop: 20 }}><RawDownload contractId={v.contract.id} day={day} /></div>}
+        {rawFrom && <div style={{ marginTop: 20 }}><RawDownload contractId={v.contract.id} day={day} keptFrom={rawLate} /></div>}
         {canSign && (
           <FounderSign
             contractId={v.contract.id} day={day} dayLabel={fmtDay(day, { day: "numeric", month: "long" })}
