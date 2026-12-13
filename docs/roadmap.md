@@ -56,15 +56,16 @@ nothing proves the voice is the maker's.
   with their wallet before it counts (the founder signs a decision the same way). A live call's transcript is
   only saved once the explanation or decision it led to is signed.
 - An explanation reader: the maker can type or say what happened in their own words (`/api/contracts/{id}/explanations/read`,
-  and the MCP tool `read_explanation`, which also returns the message to sign). Claude (`claude-opus-5-5`,
-  when `ANTHROPIC_API_KEY` is set) turns that into a category, hours and venue for the judge to check; without a
+  and the MCP tool `read_explanation`, which also returns the message to sign). An open model on Groq's free tier
+  (`openai/gpt-oss-120b` with a strict JSON schema, when `GROQ_API_KEY` is set) turns that into a category, hours and venue for the judge to check; without a
   key, a keyword reader does the same, more plainly. Either way the judge checks the claim against the data, and
   the reader never decides the pay.
 - A daily brief: for any judged day, one paragraph on why it paid what it paid, written from the judgment's own
-  numbers. With a key, Claude writes it and the brief is only shown if every figure in it is one of the
+  numbers. With a key, the model writes it and the brief is only shown if every figure in it is one of the
   judgment's; otherwise the plain version is used. It is served at `/api/contracts/{id}/brief/{day}`, shown
   above each day's statement, and offered as an MCP tool, `day_brief`.
-- Both Claude routes share a rate limit per visitor, and the Claude calls only run on the server.
+- Both model routes share a rate limit per visitor, and the model calls only run on the server. When the free
+  allowance runs out (Groq answers 429), both fall back to Earnest's own answer.
 
 **Tests.** `packages/core/test/maker-sign.test.ts` (sign, verify, wrong signer, tampered message, the fields an
 explanation is signed with);

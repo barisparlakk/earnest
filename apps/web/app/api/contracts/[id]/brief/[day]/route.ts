@@ -6,7 +6,7 @@ import { guard } from "@/lib/guard";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** The day in a few sentences, worded by Claude when it is set up and keeps to the statement's figures. */
+/** The day in a few sentences, worded by the language model when one is set up and keeps to the statement's figures. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string; day: string }> }) {
   const { id, day } = await params;
   const stop = await guard(req, "ai");

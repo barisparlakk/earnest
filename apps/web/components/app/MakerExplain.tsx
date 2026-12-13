@@ -18,7 +18,7 @@ const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const field: React.CSSProperties = { font: "inherit", fontSize: 16, minHeight: 44, padding: "8px 12px", border: "1px solid var(--rule-strong)", background: "var(--paper-3)", color: "var(--ink)", borderRadius: 2 };
 
 /**
- * The maker explains a breach in their own words. Earnest reads the words into the form (with Claude when it is set up),
+ * The maker explains a breach in their own words. Earnest reads the words into the form (with a language model when one is set up),
  * the maker checks the breach, the reason and the hours, then signs with a wallet. The judge, not the reader, then checks
  * the reason against the readings and says what it changes. The signed text is built by the same function the server
  * checks it with.
@@ -109,7 +109,7 @@ export function MakerExplain({ contractId, day, dayLabel, breaches, makerName, m
           <button type="button" className="btn btn-line" onClick={readIt} disabled={busy !== "" || !statement.trim()}>{busy === "read" ? "Reading" : "Fill in the form from this"}</button>
           {read && (
             <p className="small" style={{ margin: "8px 0 0" }} aria-live="polite">
-              {read.source === "claude" ? "Claude read it" : "Read by keyword"}{read.why ? `: ${read.why}` : read.matched.length ? `, from "${read.matched.join("\", \"")}"` : ""}. Change anything that's wrong before signing.
+              {read.source === "ai" ? "Read by AI" : "Read by keyword"}{read.why ? `: ${read.why}` : read.matched.length ? `, from "${read.matched.join("\", \"")}"` : ""}. Change anything that's wrong before signing.
             </p>
           )}
         </div>

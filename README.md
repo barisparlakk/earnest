@@ -183,7 +183,7 @@ With either variable empty, the agent and the web app go back to `data/`. Supaba
 The web app runs on Vercel with the Supabase store. The agent writes to the same database, from your own machine or from GitHub Actions (below).
 
 1. Import the repo in Vercel. Root directory `apps/web`, framework Next.js, install command `pnpm install` (it installs the whole monorepo from the root).
-2. Set these environment variables: `ELEVENLABS_API_KEY`, `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+2. Set these environment variables: `ELEVENLABS_API_KEY`, `ELEVENLABS_MAKER_AGENT_ID`, `ELEVENLABS_FOUNDER_AGENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optionally `GROQ_API_KEY` for the explanation reader and the daily brief.
 3. Deploy.
 
 Without the Supabase variables the deployed app still shows the sample contract, but it can't save anything.
@@ -212,6 +212,8 @@ Before each payment the agent reads the vault's history on chain and looks for t
 | `EARNEST_DATA_DIR` | Optional data folder |
 | `EARNEST_WEB_CONTRACTS` | Optional. `on` lets the setup page save contracts to Supabase |
 | `EARNEST_LIVE_WRITES` | Optional. `on` lets this copy of the app take calls and decisions on live contracts. Leave it off on a public deployment |
+| `GROQ_API_KEY` | Optional. A free [Groq](https://console.groq.com/keys) key lets the web app read a maker's explanation into the form and word each day's brief with an open model (`openai/gpt-oss-120b`, strict JSON). Without it, both use Earnest's own keyword reader and wording. The model never decides pay, and a brief is only shown if every figure in it is one the day's statement holds |
+| `GROQ_MODEL` | Optional. Another Groq model that keeps to a strict JSON schema |
 | `NEXT_PUBLIC_SITE_URL` | Optional. The site's address for link previews; defaults to the Vercel one |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Optional shared store. Server only; leave empty to use `data/` |
 

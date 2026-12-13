@@ -13,7 +13,7 @@ const LIMITS = {
   /** A voice call spends ElevenLabs credit, so it is the tightest. ElevenLabs also caps each agent per day. */
   call: [{ per: "ip", n: 12, ms: HOUR }, { per: "visitor", n: 25, ms: DAY }],
   write: [{ per: "ip", n: 60, ms: HOUR }, { per: "visitor", n: 200, ms: DAY }],
-  /** Reading an explanation or writing a brief may ask Claude, which spends Anthropic credit. */
+  /** Reading an explanation or writing a brief may ask the language model, which uses the Groq key's free daily allowance. */
   ai: [{ per: "ip", n: 40, ms: HOUR }, { per: "visitor", n: 150, ms: DAY }],
 } as const;
 
