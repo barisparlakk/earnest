@@ -62,10 +62,10 @@ Small token teams pay market makers a fixed monthly fee and lend them tokens. Wh
 
 | | |
 |---|---|
-| ![Landing page with a day seal](docs/screenshots/landing.png) | ![Live stand-in contract: today's seal and hour ledger](docs/screenshots/live-overview.png) |
-| The landing page. Each day's seal is drawn from that day's evidence hash. | The live stand-in contract, read from CoinGecko every few minutes. |
+| ![Landing page with a day seal](docs/screenshots/landing.png) | ![EAR-0005's statement for 12 December, the first paid live day](docs/screenshots/live-statement.png) |
+| The landing page. Each day's seal is drawn from that day's evidence hash. | A live day, paid on devnet: EAR-0005 on 12 December. Bybit's depth missed at 23:00 UTC, so 95% was paid and the memo carries the evidence hash. |
 | ![Daily statement with breaches and rulings](docs/screenshots/daily-statement.png) | ![Voice calls to the maker and the founder](docs/screenshots/voice-calls.png) |
-| A daily statement: hour by hour, the rulings, and the memo written with the payment. | Voice calls: the agent asks the maker about a breach, and the founder before holding money back. |
+| The sample's 11 December statement: hour by hour, two breaches, an excuse that didn't hold up and the founder's ruling. | The calls: the agent asks the maker about a breach and the founder before holding money back, and the founder can rule in writing, signed with a wallet. |
 
 ## How CoinGecko API is used
 
