@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { briefFacts, dayBrief, figuresIn, judgeDay, sampleContract, unsupportedFigures, type Sample } from "../src/index";
+import { briefFacts, clockTimesIn, dayBrief, figuresIn, judgeDay, sampleContract, unsupportedClaims, unsupportedFigures, venueNamesIn, type Sample } from "../src/index";
 
 const DAY = "2026-12-09";
 const NOW = "2026-12-10T06:00:00Z";
@@ -66,5 +66,25 @@ describe("unsupportedFigures", () => {
     expect(unsupportedFigures("The maker earned $493.15, a score of 80%.", facts)).toEqual([]);
     expect(unsupportedFigures("The maker earned $493, a score of 80 percent.", facts)).toEqual([]);
     expect(unsupportedFigures("The maker earned $500 and scored 82%.", facts)).toEqual(["$500", "82%"]);
+  });
+});
+
+describe("unsupportedClaims", () => {
+  const facts = "±2% depth on Gate missed the term from 10:00 to 14:00 UTC, 4 hours. Pay $450.00 of $493.15.";
+  it("passes a rewording that keeps the facts' times and exchange", () => {
+    expect(unsupportedClaims("Gate's depth was short from 10:00 to 14:00 UTC, so $450.00 was paid.", facts)).toEqual([]);
+  });
+  it("catches a time or an exchange the facts don't hold", () => {
+    expect(unsupportedClaims("Gate's depth was short from 9:00 to 14:00 UTC.", facts)).toEqual(["09:00"]);
+    expect(unsupportedClaims("MEXC's depth was short from 10:00 to 14:00 UTC.", facts)).toEqual(["MEXC"]);
+    expect(unsupportedClaims("Binance paid $500.", facts)).toEqual(["$500", "Binance"]);
+  });
+  it("reads clock times and whole venue names only", () => {
+    expect(clockTimesIn("from 9:05 to 24:00, not 25:00")).toEqual(["09:05", "24:00"]);
+    expect(venueNamesIn("Coinbase Exchange and Bybit, not the gate or aggregate")).toEqual(["Coinbase", "Bybit"]);
+  });
+  it("holds a breach's hours in the facts even past the brief's points", () => {
+    const j = judgeDay({ contract: c, day: DAY, samples: day(thin), now: NOW });
+    expect(briefFacts(c, j)).toMatch(/±2% depth on Gate, 10:00 to 14:00 UTC: term/);
   });
 });

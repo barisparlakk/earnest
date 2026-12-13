@@ -115,7 +115,7 @@ describe("wording a notice", () => {
   });
 
   it("falls back to Earnest's wording for a new figure, a link, nothing, or a failed call", async () => {
-    expect(checkWording(d, { subject: "x", body: "You will lose $250.00 today." })).toMatch(/figures/);
+    expect(checkWording(d, { subject: "x", body: "You will lose $250.00 today." })).toMatch(/don.t hold: \$250/);
     expect(checkWording(d, { subject: "x", body: "Explain at https://evil.example" })).toBe("has a link");
     expect(checkWording(d, { subject: " ", body: "y" })).toBe("empty");
     for (const ask of [
