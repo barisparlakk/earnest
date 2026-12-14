@@ -23,7 +23,7 @@ async function safe(run: () => Promise<ToolResult>): Promise<ToolResult> {
 
 function buildServer(origin: string): McpServer {
   const server = new McpServer({ name: "earnest", version: "0.1.0" }, {
-    instructions: "Earnest judges market-making retainers hour by hour from CoinGecko readings and pays the earned share in USDC on Solana. These tools only read: they answer with the numbers, the findings, the evidence hash and the Solana transaction behind each day. EAR-0001 is generated sample data.",
+    instructions: "Earnest judges market-making retainers hour by hour from CoinGecko readings and pays the earned share in USDC on Solana. These tools only read: they answer with the numbers, the findings, the evidence hash and the Solana transaction behind each day. EAR-0001 is generated sample data. Market and on-chain data on live contracts is provided by CoinGecko (https://www.coingecko.com/en/api/): credit it wherever you show those numbers.",
   });
   server.registerTool("list_contracts", {
     title: "List contracts",

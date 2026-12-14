@@ -6,6 +6,10 @@ import { NO_CONTRACT, bad } from "@/lib/write";
 /** A day of readings is about 200 to 300 rows; this is a ceiling, not a page size. */
 const MAX_ROWS = 2000;
 
+/** CoinGecko's attribution travels with its answers, and so does what the download is for. */
+const ATTRIBUTION = "Data provided by CoinGecko (https://www.coingecko.com/en/api/)";
+const USE = "Kept so this contract's readings can be checked against their rawDigest. Not a data feed: any other use is subject to CoinGecko's API terms.";
+
 /**
  * The CoinGecko responses behind one day's readings, as a JSON download. Each entry is what the reading kept of
  * CoinGecko's answers, and its rawDigest in the day's evidence is the sha256 of canonicalJson(entry.calls).
@@ -23,7 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     if (!(await store.getContract(id))) return bad(NO_CONTRACT, 404);
     const rows = (await store.readDay<RawRecord>(id, "raw", day)).sort((a, b) => a.t.localeCompare(b.t));
     body = {
-      contractId: id, day, source: "CoinGecko API", readings: rows.slice(0, MAX_ROWS).length,
+      contractId: id, day, source: "CoinGecko API", attribution: ATTRIBUTION, use: USE, readings: rows.slice(0, MAX_ROWS).length,
       ...(rows.length > MAX_ROWS ? { truncated: `Showing the first ${MAX_ROWS} of ${rows.length} readings.` } : {}),
       ...(rows.length === 0 ? { note: "No raw responses are kept for this day. They are kept with every reading from 22:39 UTC on 12 December 2026 on; earlier readings carry only their rawDigest." } : {}),
       records: rows.slice(0, MAX_ROWS),

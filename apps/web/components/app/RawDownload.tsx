@@ -24,6 +24,11 @@ export function RawDownload({ contractId, day, keptFrom }: { contractId: string;
         Numbers are written the way JavaScript writes them (a very small one comes out as 9.16882e-7), so hash with number formatting
         that matches JSON.stringify. A check in Python that uses json.dumps writes some numbers differently and gets another digest.
       </p>
+      <p className="small" style={{ margin: 0, maxWidth: "62ch" }}>
+        Data provided by{" "}
+        <a className="link" href="https://www.coingecko.com/en/api/?utm_source=earnest&utm_medium=referral" target="_blank" rel="noopener">CoinGecko</a>.
+        The download is kept so this contract&rsquo;s readings can be checked; it is not a data feed, and any other use falls under CoinGecko&rsquo;s API terms.
+      </p>
     </div>
   );
 }

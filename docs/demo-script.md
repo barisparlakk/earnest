@@ -6,8 +6,8 @@ Screen recording with voice over. Times are cumulative. Tabs to have open:
 2. The sample contract's statement for 11 December (`/app/contracts/EAR-0001/2026-12-11`).
 3. The sample's statement for 9 December, for the excused hours.
 4. A live contract's payouts page (`/app/contracts/EAR-0005/payouts`) with a paid day, and that day's statement.
-5. EAR-0006's payouts page (`/app/contracts/EAR-0006/payouts`), the contract whose money sits in its own Squads vault, once its first day is paid.
-6. The sample contract's Notices tab (`/app/contracts/EAR-0001/notices`), or a live contract's once it has one.
+5. EAR-0006's payouts page (`/app/contracts/EAR-0006/payouts`), the contract whose money sits in its own Squads vault. Its first day, 13 December, was paid at 00:09 UTC on 14 December.
+6. EAR-0005's Notices tab (`/app/contracts/EAR-0005/notices`): live breach, payment and founder notices since 13 December.
 7. A terminal with an MCP client connected to `https://earnest-rust.vercel.app/api/mcp`, or `pnpm earnest verify EAR-0005 2026-12-12 --remote` ready to run.
 
 The sample contract is generated data and labelled as such; its payments are dry runs that never go on chain, and its notices are never sent anywhere. Real devnet payments are on the live stand-ins, from 13 December on (paying 12 December).
@@ -54,7 +54,7 @@ The sample contract is generated data and labelled as such; its payments are dry
 
 ## 2:35 to 2:45. Nobody has to watch
 
-**Show:** the Notices tab: a breach notice, one waiting on the founder, and the feed links.
+**Show:** EAR-0005's Notices tab: a breach notice, the one telling the founder that 13 December waits on their decision, and the feed links.
 
 > When a term is missed for two hours, or a closed day waits on the founder, Earnest tells the maker and the founder on its own, with the hours and the amounts. A model on Groq writes the notice, and Earnest checks that every figure, time and venue in it is one the statement holds before it goes out. Anyone can follow it in a feed reader.
 
@@ -73,8 +73,8 @@ The sample contract is generated data and labelled as such; its payments are dry
 ## Before recording
 
 - The agent workflow has run through at least one midnight, so a live contract has a paid day. Check its payouts page.
-- EAR-0006's first day (13 December) is paid after 00:00 UTC on 14 December. Check that its payouts page shows the payment before you film that part.
-- If a live contract has notices by then, show its Notices tab instead of the sample's.
+- EAR-0006's 13 December payment is on its payouts page (paid 00:09 UTC on 14 December). Open its transaction on the explorer before you start, so the memo is a click away.
+- EAR-0005's 13 December waits on the founder's ruling. If you sign it before recording, its statement shows the signed decision; if not, it shows the day waiting, which the Notices part already covers.
 - `pnpm earnest voice check` passes, and both agent ids are set on the deployment.
 - Microphone allowed in the browser for the call.
 - What you record on the sample contract stays with your browser. Use a fresh browser profile for a clean take.
