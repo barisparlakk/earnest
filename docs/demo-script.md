@@ -30,7 +30,7 @@ screen; every other contract shown is a live stand-in on a real token, paid on S
 > Each closed day is one Solana transaction: USDC to the maker, plus a memo carrying the hash of all the evidence, down to every CoinGecko answer. Your browser rehashes the evidence, reads the memo from the chain, and they match.
 
 ## 06 · A breach, and the call
-**Screen:** the [sample's 11 December](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11), then its [Calls page](https://earnest-rust.vercel.app/app/contracts/EAR-0001/calls) with the maker's call.
+**Screen:** the [sample's 11 December](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11), then its [Calls page](https://earnest-rust.vercel.app/app/contracts/EAR-0001/calls): the button that starts the ElevenLabs call, and the sample's scripted transcript of a maker call.
 
 > Two missed hours in a row is a breach, and the maker gets a voice call. On this sample contract, an ElevenLabs agent says it's an AI, gives the numbers, and asks what happened. The maker blamed a Gate outage, but CoinGecko had Gate's ticker fresh all afternoon, so the excuse fails, and the pay stands.
 
