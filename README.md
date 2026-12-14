@@ -4,7 +4,7 @@ Escrow for market-making retainers. A token team puts its market maker's monthly
 
 Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everything here was written during the hackathon; the first commit is from 12 December 2026.
 
-**Live app:** https://earnest-rust.vercel.app · **Full guide:** [docs/details.md](docs/details.md) · **Roadmap:** [docs/roadmap.md](docs/roadmap.md) · **Demo script:** [docs/demo-script.md](docs/demo-script.md)
+**Demo video (2:34):** https://youtu.be/QmQrVwaTyaY · **Live app:** https://earnest-rust.vercel.app · **Full guide:** [docs/details.md](docs/details.md) · **Roadmap:** [docs/roadmap.md](docs/roadmap.md) · **Demo script:** [docs/demo-script.md](docs/demo-script.md)
 
 Market and on-chain data: [Powered by CoinGecko API](https://www.coingecko.com/en/api/?utm_source=earnest&utm_medium=referral). Every reading, price, spread, depth and pool figure in this README and in the app comes from it.
 
@@ -160,7 +160,7 @@ What the Long Tail AI Agents track asks for, and where it is.
 |---|---|
 | A working product, live | [earnest-rust.vercel.app](https://earnest-rust.vercel.app), with three live contracts read, judged and paid on devnet every day |
 | A public GitHub repo, built during the hackathon | This repo; first commit 12 December 2026 |
-| A demo video of up to 3 minutes | Linked in the Superteam Earn submission; its script is [docs/demo-script.md](docs/demo-script.md) |
+| A demo video of up to 3 minutes | [youtu.be/QmQrVwaTyaY](https://youtu.be/QmQrVwaTyaY) (2:34); its script is [docs/demo-script.md](docs/demo-script.md) |
 | Setup steps and an `.env.example` with no real keys | [Running it](#running-it) and [`.env.example`](.env.example); keys live only in Vercel and GitHub secrets |
 | How CoinGecko API is used | [How CoinGecko API is used](#how-coingecko-api-is-used): CoinGecko is the only source the judge reads |
 | How Solana is used | [How Solana is used](#how-solana-is-used): escrow, Squads spending limit, terms and evidence memos, signed rulings |
