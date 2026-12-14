@@ -61,7 +61,7 @@ function Body({ rows, contractId, network }: { rows: VaultRow[]; contractId: str
         ? <p className="small" style={{ margin: 0 }}>Nothing in the vault's last 50 transactions names this contract yet.</p>
         : <TableScroll label={`Vault transactions for ${contractId}`}><table className="plain"><Head /><Rows rows={mine} network={network} /></table></TableScroll>}
 
-      <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>USDC out of the vault that Earnest didn\u2019t write</h3>
+      <h3 style={{ margin: "18px 0 0", fontSize: 16, fontWeight: 560 }}>USDC out of the vault that Earnest didn&rsquo;t write</h3>
       {unexplained.length === 0
         ? <p className="small" style={{ margin: 0 }}>None. No transaction in this list took USDC out without an Earnest memo written by the vault.</p>
         : <>
