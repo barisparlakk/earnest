@@ -9,7 +9,7 @@ interface LiveRow {
   id: string;
   title: string;
   /** The latest day with a confirmed payment, if there is one yet. */
-  paid: null | { day: string; score: number; payUsd: number; heldUsd: number; reason: string | null; signature: string; network: "devnet" | "mainnet-beta" };
+  paid: null | { day: string; score: number; payUsd: number; heldUsd: number; reason: string | null; ruling: string | null; signature: string; network: "devnet" | "mainnet-beta" };
   lastReadingAt: string | null;
   /** The newest closed day that waits on the founder, as the sentence the page shows. */
   waiting: string | null;
@@ -52,6 +52,12 @@ async function liveRows(): Promise<LiveRow[]> {
           // A single missed hour is no breach, so fall back to the hour cells for the reason.
           reason: paid.judgment.heldUsd > 0
             ? reasonFor(paid.judgment.breaches) ?? (() => { const r = missedRuns(c, paid.judgment).find((x) => x.state === "missed"); return r ? missedRunRuling(r).title : null; })()
+            : null,
+          // The founder's ruling changes the pay, so the earned share alone would contradict the amount paid.
+          ruling: paid.judgment.founder
+            ? paid.judgment.founder.choice === "release_full" ? "founder released all of it"
+              : paid.judgment.founder.choice === "release_pct" ? `founder released ${paid.judgment.founder.releasePct ?? 0}%`
+              : "founder approved the hold"
             : null,
           signature: paid.signature!, network: paid.settlement?.network ?? c.escrow.network,
         } : null,
@@ -105,7 +111,7 @@ export async function LiveNow() {
             {r.paid ? (
               <>
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="num" style={{ fontWeight: 540 }}>{fmtDay(r.paid.day, { day: "numeric", month: "long" })}: {pct(r.paid.score)} earned</span>
+                  <span className="num" style={{ fontWeight: 540 }}>{fmtDay(r.paid.day, { day: "numeric", month: "long" })}: {pct(r.paid.score)} earned{r.paid.ruling && <>, {r.paid.ruling}</>}</span>
                   <span className="small num">
                     {usd(r.paid.payUsd)} paid{r.paid.heldUsd > 0 && <>, {usd(r.paid.heldUsd)} held{r.paid.reason ? ` (${r.paid.reason})` : ""}</>}
                   </span>
