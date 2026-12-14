@@ -15,7 +15,7 @@ screen; every other contract shown is a live stand-in on a real token, paid on S
 > The team and the maker sign terms: the widest spread and the thinnest two percent depth allowed on each exchange, or the maker's own liquidity in a pool. Their hash goes on Solana, and so does every amendment.
 
 ## 03 · It runs on its own
-**Screen:** [EAR-0005's overview](https://earnest-rust.vercel.app/app/contracts/EAR-0005): the agent's runs, today's hours filling in. Then [EAR-0003's 13 December](https://earnest-rust.vercel.app/app/contracts/EAR-0003/2026-12-13): the maker's own pool liquidity and wallet trades.
+**Screen:** [EAR-0005's overview](https://earnest-rust.vercel.app/app/contracts/EAR-0005): the agent's runs and the CoinGecko endpoints it reads, today's hours filling in. Then [EAR-0003's terms](https://earnest-rust.vercel.app/app/contracts/EAR-0003/terms) (the Meteora pool and the maker's wallet) and [its 13 December](https://earnest-rust.vercel.app/app/contracts/EAR-0003/2026-12-13): an hour of the maker's own pool liquidity.
 
 > Then the agent runs on its own. Every two to nine minutes, at random, it reads CoinGecko: order book depth from exchange tickers, and pool liquidity events that name the wallet behind each one, so only the maker's own liquidity counts.
 
@@ -35,12 +35,12 @@ screen; every other contract shown is a live stand-in on a real token, paid on S
 > Two missed hours in a row is a breach, and the maker gets a voice call. On this sample contract, an ElevenLabs agent says it's an AI, gives the numbers, and asks what happened. The maker blamed a Gate outage, but CoinGecko had Gate's ticker fresh all afternoon, so the excuse fails, and the pay stands.
 
 ## 07 · The founder decides
-**Screen:** [EAR-0005's notices](https://earnest-rust.vercel.app/app/contracts/EAR-0005/notices): 13 December waiting on the founder; [the day](https://earnest-rust.vercel.app/app/contracts/EAR-0005/2026-12-13) with the ruling signed by the founder's wallet; the breach notices.
+**Screen:** [EAR-0005's notices](https://earnest-rust.vercel.app/app/contracts/EAR-0005/notices): 13 December waiting on the founder; [the day](https://earnest-rust.vercel.app/app/contracts/EAR-0005/2026-12-13) with the ruling signed by the founder's wallet; the newest breach notice, sent to both sides and worded on Groq.
 
 > Holding back more than ten percent needs the founder. On the thirteenth, this live day waited until the founder signed a ruling with their Solana wallet. Both sides hear about every breach on their own, in notices an open model writes and Earnest checks, figure by figure, against the statement.
 
 ## 08 · Money it can't misspend
-**Screen:** [EAR-0006's payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0006/payouts): Squads custody, the spending limit, the first payment through it.
+**Screen:** [EAR-0006's payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0006/payouts): Squads custody, 2 of 2 (in this stand-in both member keys are the agent's, as the page and a caption say), the daily cap and spending limit, the first payment through it.
 
 > Newer contracts keep the fee in a Squads multisig, where the team and the maker hold the votes. The agent can only spend one day's fee a day, only to the maker, through a spending limit Squads enforces on chain.
 
