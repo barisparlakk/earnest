@@ -4,7 +4,9 @@ Escrow for market-making retainers. A token team puts its market maker's monthly
 
 Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everything here was written during the hackathon; the first commit is from 12 December 2026.
 
-**Live app:** https://earnest-rust.vercel.app · **Full guide:** [docs/details.md](docs/details.md) · **Roadmap:** [docs/roadmap.md](docs/roadmap.md)
+**Live app:** https://earnest-rust.vercel.app · **Full guide:** [docs/details.md](docs/details.md) · **Roadmap:** [docs/roadmap.md](docs/roadmap.md) · **Demo script:** [docs/demo-script.md](docs/demo-script.md)
+
+Market and on-chain data: [Powered by CoinGecko API](https://www.coingecko.com/en/api/?utm_source=earnest&utm_medium=referral). Every reading, price, spread, depth and pool figure in this README and in the app comes from it.
 
 > [!TIP]
 > **For the jury: 60 seconds.**
@@ -12,7 +14,8 @@ Built for the Long Tail hackathon, AI Agents with CoinGecko Data track. Everythi
 > 1. **A live day, paid.** On 12 December 2026, EAR-0005 (Metaplex on Coinbase Exchange and Bybit) was judged from real CoinGecko readings and paid on Solana devnet: 95% to the maker, $24.66 held because Bybit's ±2% depth read $7,351 against $15,000 at 23:00 UTC. [Statement](https://earnest-rust.vercel.app/app/contracts/EAR-0005/2026-12-12) · [payment transaction](https://explorer.solana.com/tx/3ddWorAJsBiqE4dAMHAB4Ltgd1UQXVEkwt8QW9iP5zBLrWW9KLzk8tGqFYjZH9ps88AKFArZdpYqwA5YEpZ1AGre?cluster=devnet).
 > 2. **Check the hash on chain.** On that statement, press "Check the hash against the chain", or from a terminal with no keys: `pnpm install && pnpm earnest verify EAR-0005 2026-12-12 --remote`.
 > 3. **Ask it from your own agent.** `claude mcp add --transport http earnest https://earnest-rust.vercel.app/api/mcp`, then ask "what did EAR-0005 earn on 12 December, and does the hash match the chain?".
-> 4. **See who it told.** Each contract's Notices page lists what the agent sent the maker and the founder on its own, with feeds anyone can follow: [EAR-0005's notices](https://earnest-rust.vercel.app/app/contracts/EAR-0005/notices).
+> 4. **Money it can't misspend.** EAR-0006 keeps its fee in its own Squads vault, and the agent can pay only one day's fee a day, only to the maker. Its first day, 13 December, was paid at 00:09 UTC on 14 December through that spending limit: 0.49315 devnet USDC with the evidence memo. [Payment transaction](https://explorer.solana.com/tx/4CrxT3cTTZRF1fDw9Y9crpZX4NJQPMAzASDtxLCNk45PqxDmZm6TUesUbB4YGhFrMNAhChqt2oprW4DPaaLDb7Bw?cluster=devnet) · [payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0006/payouts).
+> 5. **See who it told.** Each contract's Notices page lists what the agent sent the maker and the founder on its own, with feeds anyone can follow. EAR-0005 has had breach, payment and founder notices since 13 December: [EAR-0005's notices](https://earnest-rust.vercel.app/app/contracts/EAR-0005/notices).
 
 ## Live contracts
 
@@ -20,13 +23,13 @@ No client's pool has arrived yet, so real Solana tokens stand in, labelled as st
 
 | Contract | Judged on | On chain (devnet) |
 |---|---|---|
-| [EAR-0005](https://earnest-rust.vercel.app/app/contracts/EAR-0005), Metaplex (MPLX) | Spread and ±2% depth on Coinbase Exchange and Bybit | [Terms hash](https://explorer.solana.com/tx/3M2Uz1YgrxteEzYZXqdmDCrfMwJfFLCP4FdSabnBFB5cDabYZ8WVabAQStGG96ENmyku5uVFbj1wejjJyA99ZFi6?cluster=devnet) · [12 Dec paid 95%](https://explorer.solana.com/tx/3ddWorAJsBiqE4dAMHAB4Ltgd1UQXVEkwt8QW9iP5zBLrWW9KLzk8tGqFYjZH9ps88AKFArZdpYqwA5YEpZ1AGre?cluster=devnet) · [payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0005/payouts) |
+| [EAR-0005](https://earnest-rust.vercel.app/app/contracts/EAR-0005), Metaplex (MPLX) | Spread and ±2% depth on Coinbase Exchange and Bybit | [Terms hash](https://explorer.solana.com/tx/3M2Uz1YgrxteEzYZXqdmDCrfMwJfFLCP4FdSabnBFB5cDabYZ8WVabAQStGG96ENmyku5uVFbj1wejjJyA99ZFi6?cluster=devnet) · [12 Dec paid 95%](https://explorer.solana.com/tx/3ddWorAJsBiqE4dAMHAB4Ltgd1UQXVEkwt8QW9iP5zBLrWW9KLzk8tGqFYjZH9ps88AKFArZdpYqwA5YEpZ1AGre?cluster=devnet) · [13 Dec waits on the founder](https://earnest-rust.vercel.app/app/contracts/EAR-0005/2026-12-13) · [payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0005/payouts) |
 | [EAR-0003](https://earnest-rust.vercel.app/app/contracts/EAR-0003), RINGS/SOL on Meteora DAMM v2 | The maker's own liquidity in the pool | [Terms hash](https://explorer.solana.com/tx/4ieRqfL5WSHCx9tJ1EQwsPF8Rtg3GLp6fr3xGxyvVLXYM9sJsFzL1AE87jXsDzDKASMUtNAM3sMQJqcTeaRTQhQw?cluster=devnet) · [12 Dec paid in full](https://explorer.solana.com/tx/4eFc3opZQwsBUNUSRbko29aBmKWCXs6t568UV9kiDMUskeEb28tC7PvM6t3psX9hPjBgiSZroV4Wz8wjWAYvHKef?cluster=devnet) · [payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0003/payouts) |
-| [EAR-0006](https://earnest-rust.vercel.app/app/contracts/EAR-0006), 1WIN on Meteora DAMM v2 | The maker's own liquidity, at least $17,000 | [Terms hash](https://explorer.solana.com/tx/4PZPcC8gwVEQHhGiNTLHXHVYL5ZB9mvAceNarYiYUDVGeGqGqpJYNsqNPorxvmJhRAD3HPuEe8w95GbEp8hhiY7a?cluster=devnet) · [Squads 2-of-2 multisig](https://explorer.solana.com/address/59sbJQ1JU3jaNcUC2LeuuQK4JjmUiTBP9iNM6Z3aCQn9?cluster=devnet) · [funded](https://explorer.solana.com/tx/48VgX35hMMmw4VDgZES57QZNjhucjwUbySQQqDq5tHKPteHV2XPbT1sfA2pgHhb2GasTrDxeoUVoUpAsiBpTT6FX?cluster=devnet) · [payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0006/payouts) |
+| [EAR-0006](https://earnest-rust.vercel.app/app/contracts/EAR-0006), 1WIN on Meteora DAMM v2 | The maker's own liquidity, at least $17,000 | [Terms hash](https://explorer.solana.com/tx/4PZPcC8gwVEQHhGiNTLHXHVYL5ZB9mvAceNarYiYUDVGeGqGqpJYNsqNPorxvmJhRAD3HPuEe8w95GbEp8hhiY7a?cluster=devnet) · [Squads 2-of-2 multisig](https://explorer.solana.com/address/59sbJQ1JU3jaNcUC2LeuuQK4JjmUiTBP9iNM6Z3aCQn9?cluster=devnet) · [funded](https://explorer.solana.com/tx/48VgX35hMMmw4VDgZES57QZNjhucjwUbySQQqDq5tHKPteHV2XPbT1sfA2pgHhb2GasTrDxeoUVoUpAsiBpTT6FX?cluster=devnet) · [13 Dec paid in full through Squads](https://explorer.solana.com/tx/4CrxT3cTTZRF1fDw9Y9crpZX4NJQPMAzASDtxLCNk45PqxDmZm6TUesUbB4YGhFrMNAhChqt2oprW4DPaaLDb7Bw?cluster=devnet) · [payouts](https://earnest-rust.vercel.app/app/contracts/EAR-0006/payouts) |
 
-EAR-0005's first spread limits, set from a few minutes of the books when it opened, turned out tighter than MPLX's books usually are, so most of 13 December missed (hourly median spreads up to 0.68% on Bybit and 0.78% on Coinbase, against 0.5% and 0.4%). From 14 December it runs under amended terms, version 2: spread under 0.8% on Bybit and 0.9% on Coinbase, Coinbase depth at least $6,000, set from the hourly medians of its first two days. The amendment has its own hash on chain, and 12 and 13 December keep the limits they were judged by; its [Terms page](https://earnest-rust.vercel.app/app/contracts/EAR-0005/terms) lists both versions.
+EAR-0005's first spread limits, set from a few minutes of the books when it opened, turned out tighter than MPLX's books usually are, so most of 13 December missed (hourly median spreads up to 0.68% on Bybit and 0.78% on Coinbase, against 0.5% and 0.4%). From 14 December it runs under amended terms, version 2: spread under 0.8% on Bybit and 0.9% on Coinbase, Coinbase depth at least $6,000, set from the hourly medians of its first two days. The amendment has its own hash on chain, and 12 and 13 December keep the limits they were judged by; its [Terms page](https://earnest-rust.vercel.app/app/contracts/EAR-0005/terms) lists both versions. Under those first limits 13 December earned 41.25%, so $203.42 is due to the maker and holding back the other $289.73 is more than the agreed 10%: the [day](https://earnest-rust.vercel.app/app/contracts/EAR-0005/2026-12-13) waits for the founder's ruling, signed with the founder wallet on record, and nothing is paid for it until then.
 
-EAR-0005 and EAR-0003 pay from a one-key vault ([`3Likfp…Gq1j`](https://explorer.solana.com/address/3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j?cluster=devnet)). EAR-0006 holds its fee in its own Squads vault, where the agent can only pay one day's fee a day, only to the maker; its first day, 13 December, is paid after it closes at 00:00 UTC on 14 December. As a stand-in, EAR-0006's two members are keys derived from the agent key, so in this demo the agent holds every vote. Devnet USDC is scaled by 0.001, so a $493.15 day is 0.49315 USDC on the explorer.
+EAR-0005 and EAR-0003 pay from a one-key vault ([`3Likfp…Gq1j`](https://explorer.solana.com/address/3LikfpFnDUxvUt5buTTnA8JvnUd7UU3p8AbyAF7RGq1j?cluster=devnet)). EAR-0006 holds its fee in its own Squads vault, where the agent can only pay one day's fee a day, only to the maker; its first day, 13 December, was [paid in full at 00:09 UTC on 14 December](https://explorer.solana.com/tx/4CrxT3cTTZRF1fDw9Y9crpZX4NJQPMAzASDtxLCNk45PqxDmZm6TUesUbB4YGhFrMNAhChqt2oprW4DPaaLDb7Bw?cluster=devnet) through that limit. As a stand-in, EAR-0006's two members are keys derived from the agent key, so in this demo the agent holds every vote. Devnet USDC is scaled by 0.001, so a $493.15 day is 0.49315 USDC on the explorer.
 
 The [sample contract](https://earnest-rust.vercel.app/app/contracts/EAR-0001/2026-12-11) is generated data, labelled as such, built to show every rule at work: breaches, an excuse that didn't hold up, voice calls, the founder's signed ruling and the notices.
 
@@ -148,6 +151,22 @@ The live agent runs on [GitHub Actions](.github/workflows/agent.yml) and queues 
 - EAR-0005 and EAR-0003 pay from one agent-held key; EAR-0006's Squads members are derived from the agent key as a stand-in, so the 2 of 2 only means something with a real team and maker.
 
 The full list is in [docs/details.md](docs/details.md#limits).
+
+## Track checklist
+
+What the Long Tail AI Agents track asks for, and where it is.
+
+| The track asks for | Where |
+|---|---|
+| A working product, live | [earnest-rust.vercel.app](https://earnest-rust.vercel.app), with three live contracts read, judged and paid on devnet every day |
+| A public GitHub repo, built during the hackathon | This repo; first commit 12 December 2026 |
+| A demo video of up to 3 minutes | Linked in the Superteam Earn submission; its script is [docs/demo-script.md](docs/demo-script.md) |
+| Setup steps and an `.env.example` with no real keys | [Running it](#running-it) and [`.env.example`](.env.example); keys live only in Vercel and GitHub secrets |
+| How CoinGecko API is used | [How CoinGecko API is used](#how-coingecko-api-is-used): CoinGecko is the only source the judge reads |
+| How Solana is used | [How Solana is used](#how-solana-is-used): escrow, Squads spending limit, terms and evidence memos, signed rulings |
+| 2 to 4 screenshots | [Screenshots](#screenshots) |
+| CoinGecko attributed wherever its data is shown | Every page that shows CoinGecko data carries the logo, linked to the API; the sample contract says its numbers are generated |
+| Reliable autonomous action, data-grounded answers | Nobody starts a reading, judgment, notice or payment; pay is computed by code from hashed CoinGecko readings, and model wording is used only when every figure in it is on the statement |
 
 ## More
 
