@@ -175,6 +175,8 @@ By default everything lives in `data/` on the machine that runs the agent. To ru
 
 With either variable empty, the agent and the web app go back to `data/`. Supabase keeps rows in the order they were written; writing a row it already has, by the row's id, does nothing, so a retried write never doubles a reading.
 
+While it runs, the agent keeps each contract's readings, events, trades, evidence and notices in memory and downloads only the rows added since its last look, so the history isn't sent again every few minutes (the free plan allows 5 GB of egress a month). It checks the number of rows each time and reads everything again if that doesn't match. If you edit a stored row by hand, restart the agent for it to see the change.
+
 ### Deploying the web app (Vercel)
 
 The web app runs on Vercel with the Supabase store. The agent writes to the same database, from your own machine or from GitHub Actions (below).

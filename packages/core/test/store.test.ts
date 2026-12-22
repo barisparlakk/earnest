@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sampleContract, type Settlement } from "../src/index";
-import { FileStore, openStore, rowKey, SupabaseStore } from "../src/store";
+import { FileStore, keepInMemory, openStore, rowKey, SupabaseStore } from "../src/store";
 
 const c = sampleContract({ sample: false, id: "EAR-T" });
 
@@ -126,6 +126,10 @@ function fakePostgrest() {
           records.push({ ...r, seq: ++seq });
         }
         return new Response(null, { status: 201 });
+      }
+      if (init.method === "HEAD") {
+        const n = records.filter((x) => x.contract_id === eq("contract_id") && x.stream === eq("stream")).length;
+        return new Response(null, { status: 200, headers: headers.Prefer === "count=exact" ? { "content-range": `${n ? "0-0" : "*"}/${n}` } : {} });
       }
       const after = Number(q.get("seq")?.replace(/^gt\./, "") ?? 0);
       const limit = Number(q.get("limit"));
@@ -267,6 +271,91 @@ describe("SupabaseStore", () => {
     const s = new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "k", fetch: framework, retryDelayMs: 0 });
     expect(await s.read(c.id, "calls").catch((e: unknown) => e)).toBe(signal);
     expect(n).toBe(1);
+  });
+});
+
+describe("keepInMemory", () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString();
+  const row = (i: number, extra = {}) => ({ id: `r${i}`, t: at(i), ...extra });
+  const open = () => {
+    const f = fakePostgrest();
+    const db = new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "k", fetch: f.fetch, retryDelayMs: 0 });
+    return { f, db, mem: keepInMemory(db) };
+  };
+  /** The place each GET started reading after. */
+  const starts = (f: ReturnType<typeof fakePostgrest>) => f.calls.filter((x) => x.method === "GET").map((x) => x.url.searchParams.get("seq"));
+
+  it("downloads the history once, then only the rows added since", async () => {
+    const { f, db, mem } = open();
+    await mem.append(c.id, "samples", Array.from({ length: 1500 }, (_, i) => row(i)));
+    expect(await mem.read(c.id, "samples")).toHaveLength(1500);
+    expect(starts(f)).toEqual(["gt.0", "gt.1000"]);
+    f.calls.length = 0;
+    await mem.append(c.id, "samples", row(1500));
+    expect(await mem.read(c.id, "samples")).toEqual(await db.read(c.id, "samples"));
+    expect(starts(f)[0]).toBe("gt.1500");
+    f.calls.length = 0;
+    await mem.read(c.id, "samples");
+    expect(starts(f)).toEqual(["gt.1501"]);
+  });
+
+  it("gives load() the same data as the database, and reads what the web app writes every time", async () => {
+    const { f, db, mem } = open();
+    await db.saveContract(c);
+    for (const s of ["samples", "events", "trades", "evidence", "explanations", "founder", "calls", "settlements"] as const) await db.append(c.id, s, [row(3, { s }), row(1, { s })]);
+    expect(await mem.load(c.id)).toEqual(await db.load(c.id));
+    await db.append(c.id, "founder", row(4));
+    f.calls.length = 0;
+    expect(await mem.load(c.id)).toEqual(await db.load(c.id));
+    const founder = f.calls.filter((x) => x.url.searchParams.get("stream") === "eq.founder");
+    expect(founder.map((x) => x.url.searchParams.get("seq"))).toEqual(["gt.0", "gt.0"]);
+  });
+
+  it("reads the stream whole again when a row was deleted or was committed late", async () => {
+    const { f, db, mem } = open();
+    await mem.append(c.id, "samples", [row(1), row(2), row(3)]);
+    const [late] = f.records.splice(1, 1); // row 2 has its place already, but isn't visible yet
+    expect(await mem.read(c.id, "samples")).toEqual([row(1), row(3)]);
+    f.records.push(late);
+    expect(await mem.read(c.id, "samples")).toEqual([row(1), row(2), row(3)]);
+    f.records.splice(0, 1);
+    expect(await mem.read(c.id, "samples")).toEqual(await db.read(c.id, "samples"));
+  });
+
+  it("sees its own rewrites: changed rows, and new ones in time order", async () => {
+    const { f, db, mem } = open();
+    await mem.rewrite(c.id, "events", [row(1), row(5)]);
+    await mem.read(c.id, "events");
+    await mem.rewrite(c.id, "events", [row(1, { fixed: true }), row(3), row(5)]);
+    f.calls.length = 0;
+    const back = await mem.read(c.id, "events");
+    expect(starts(f)).toEqual(["gt.2"]);
+    expect(back).toEqual([row(1, { fixed: true }), row(3), row(5)]);
+    expect(back).toEqual(await db.read(c.id, "events"));
+  });
+
+  it("reads everything again after a rewrite that failed", async () => {
+    const { f, db, mem } = open();
+    await mem.rewrite(c.id, "events", [row(1)]);
+    await mem.read(c.id, "events");
+    const rewrite = db.rewrite.bind(db);
+    db.rewrite = async (id, s, rows) => { await rewrite(id, s, rows); throw new Error("connection lost"); };
+    await expect(mem.rewrite(c.id, "events", [row(1, { fixed: true })])).rejects.toThrow("connection lost");
+    f.calls.length = 0;
+    expect(await mem.read(c.id, "events")).toEqual([row(1, { fixed: true })]);
+    expect(starts(f)).toEqual(["gt.0"]);
+  });
+
+  it("doesn't let a caller's changes to the list it got reach the next read", async () => {
+    const { mem } = open();
+    await mem.append(c.id, "samples", [row(1), row(2)]);
+    (await mem.read(c.id, "samples")).pop();
+    expect(await mem.read(c.id, "samples")).toEqual([row(1), row(2)]);
+  });
+
+  it("leaves a file store as it is", () => {
+    const files = new FileStore("/nowhere");
+    expect(keepInMemory(files)).toBe(files);
   });
 });
 
