@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import type { Breach } from "@earnest/core";
-import { fmtDay, getView, liveContracts, pct, usd } from "@/lib/data";
+import { fmtDay, getView, lastReadingAt, liveContracts, pct, sharedFor, usd } from "@/lib/data";
 import { missedRunRuling, missedRuns, waitingNotice } from "@/lib/ledger";
 
 /** What the landing page shows for one live contract. Plain data, so it can sit in a cache. */
@@ -14,9 +14,6 @@ interface LiveRow {
   /** The newest closed day that waits on the founder, as the sentence the page shows. */
   waiting: string | null;
 }
-
-const TTL_MS = 60_000;
-let cached: { at: number; rows: LiveRow[] } | null = null;
 
 const COMPONENT_WORDS = { spread: "spread", depth: "depth", pool: "pool liquidity" } as const;
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -33,44 +30,47 @@ function reasonFor(breaches: Breach[]): string | null {
 
 /**
  * Every live contract that hasn't been retired, newest first. Empty when no store is set up or it can't be read:
- * the landing page then simply has no section. Kept for a minute in this process, so a busy page reads the store once.
+ * the landing page then simply has no section. The rows are kept for five minutes; the time of the last reading is always asked for.
  */
 async function liveRows(): Promise<LiveRow[]> {
-  if (cached && Date.now() - cached.at < TTL_MS) return cached.rows;
   try {
-    const live = (await liveContracts()).filter((c) => !c.sample && !c.retired).reverse();
-    const rows = (await Promise.all(live.map(async (c): Promise<LiveRow | null> => {
-      const v = await getView(c.id);
-      if (!v) return null;
-      const paid = [...v.days].reverse().find((d) => d.judgment.status === "settled" && d.signature);
-      const waiting = [...v.days].reverse().find((d) => d.judgment.status === "awaiting_founder");
-      return {
-        id: c.id,
-        title: `${c.token.symbol} with ${c.maker.name}`,
-        paid: paid ? {
-          day: paid.judgment.day, score: paid.judgment.score, payUsd: paid.judgment.payUsd, heldUsd: paid.judgment.heldUsd,
-          // A single missed hour is no breach, so fall back to the hour cells for the reason.
-          reason: paid.judgment.heldUsd > 0
-            ? reasonFor(paid.judgment.breaches) ?? (() => { const r = missedRuns(c, paid.judgment).find((x) => x.state === "missed"); return r ? missedRunRuling(r).title : null; })()
-            : null,
-          // The founder's ruling changes the pay, so the earned share alone would contradict the amount paid.
-          ruling: paid.judgment.founder
-            ? paid.judgment.founder.choice === "release_full" ? "founder released all of it"
-              : paid.judgment.founder.choice === "release_pct" ? `founder released ${paid.judgment.founder.releasePct ?? 0}%`
-              : "founder approved the hold"
-            : null,
-          signature: paid.signature!, network: paid.settlement?.network ?? c.escrow.network,
-        } : null,
-        lastReadingAt: v.lastReadingAt,
-        waiting: waiting ? waitingNotice(waiting.judgment) : null,
-      };
-    }))).filter((r): r is LiveRow => r !== null);
-    cached = { at: Date.now(), rows };
-    return rows;
+    const rows = await sharedFor(300, "landing-live", loadRows);
+    return await Promise.all(rows.map(async (r) => ({ ...r, lastReadingAt: (await lastReadingAt(r.id)) ?? r.lastReadingAt })));
   } catch (e) {
     unstable_rethrow(e);
     return [];
   }
+}
+
+async function loadRows(): Promise<LiveRow[]> {
+  const live = (await liveContracts()).filter((c) => !c.sample && !c.retired).reverse();
+  const rows = (await Promise.all(live.map(async (c): Promise<LiveRow | null> => {
+    const v = await getView(c.id);
+    if (!v) return null;
+    const paid = [...v.days].reverse().find((d) => d.judgment.status === "settled" && d.signature);
+    const waiting = [...v.days].reverse().find((d) => d.judgment.status === "awaiting_founder");
+    return {
+      id: c.id,
+      title: `${c.token.symbol} with ${c.maker.name}`,
+      paid: paid ? {
+        day: paid.judgment.day, score: paid.judgment.score, payUsd: paid.judgment.payUsd, heldUsd: paid.judgment.heldUsd,
+        // A single missed hour is no breach, so fall back to the hour cells for the reason.
+        reason: paid.judgment.heldUsd > 0
+          ? reasonFor(paid.judgment.breaches) ?? (() => { const r = missedRuns(c, paid.judgment).find((x) => x.state === "missed"); return r ? missedRunRuling(r).title : null; })()
+          : null,
+        // The founder's ruling changes the pay, so the earned share alone would contradict the amount paid.
+        ruling: paid.judgment.founder
+          ? paid.judgment.founder.choice === "release_full" ? "founder released all of it"
+            : paid.judgment.founder.choice === "release_pct" ? `founder released ${paid.judgment.founder.releasePct ?? 0}%`
+            : "founder approved the hold"
+          : null,
+        signature: paid.signature!, network: paid.settlement?.network ?? c.escrow.network,
+      } : null,
+      lastReadingAt: v.lastReadingAt,
+      waiting: waiting ? waitingNotice(waiting.judgment) : null,
+    };
+  }))).filter((r): r is LiveRow => r !== null);
+  return rows;
 }
 
 function ago(iso: string, now = Date.now()): string {

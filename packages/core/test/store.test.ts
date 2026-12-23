@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleContract, type Settlement } from "../src/index";
-import { FileStore, keepInMemory, openStore, rowKey, SupabaseStore } from "../src/store";
+import { FileStore, keepInMemory, openStore, rowKey, SupabaseStore, type KeepOptions } from "../src/store";
 
 const c = sampleContract({ sample: false, id: "EAR-T" });
 
@@ -277,10 +277,10 @@ describe("SupabaseStore", () => {
 describe("keepInMemory", () => {
   const at = (i: number) => new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString();
   const row = (i: number, extra = {}) => ({ id: `r${i}`, t: at(i), ...extra });
-  const open = () => {
+  const open = (opts?: KeepOptions) => {
     const f = fakePostgrest();
     const db = new SupabaseStore({ url: "https://x.supabase.co", serviceKey: "k", fetch: f.fetch, retryDelayMs: 0 });
-    return { f, db, mem: keepInMemory(db) };
+    return { f, db, mem: keepInMemory(db, opts) };
   };
   /** The place each GET started reading after. */
   const starts = (f: ReturnType<typeof fakePostgrest>) => f.calls.filter((x) => x.method === "GET").map((x) => x.url.searchParams.get("seq"));
@@ -351,6 +351,42 @@ describe("keepInMemory", () => {
     await mem.append(c.id, "samples", [row(1), row(2)]);
     (await mem.read(c.id, "samples")).pop();
     expect(await mem.read(c.id, "samples")).toEqual([row(1), row(2)]);
+  });
+
+  it("shares one download between reads that arrive together", async () => {
+    const { f, mem } = open();
+    await mem.append(c.id, "samples", [row(1), row(2)]);
+    const [a, b] = await Promise.all([mem.read(c.id, "samples"), mem.read(c.id, "samples")]);
+    expect(a).toEqual([row(1), row(2)]);
+    expect(b).toEqual(a);
+    expect(starts(f)).toEqual(["gt.0"]);
+  });
+
+  it("doesn't keep a failed download: the next read tries again", async () => {
+    const { db, mem } = open();
+    await mem.append(c.id, "samples", row(1));
+    const readAfter = db.readAfter.bind(db);
+    db.readAfter = async () => { throw new Error("connection lost"); };
+    await expect(mem.read(c.id, "samples")).rejects.toThrow("connection lost");
+    db.readAfter = readAfter;
+    expect(await mem.read(c.id, "samples")).toEqual([row(1)]);
+  });
+
+  it("with trustForMs, asks the database again only after that long, but checks evidence every time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { f, db, mem } = open({ trustForMs: 60_000 });
+      for (const s of ["samples", "evidence"] as const) { await db.append(c.id, s, row(1)); await mem.read(c.id, s); await db.append(c.id, s, row(2)); }
+      f.calls.length = 0;
+      expect(await mem.read(c.id, "samples")).toEqual([row(1)]);
+      expect(f.calls).toHaveLength(0);
+      expect(await mem.read(c.id, "evidence")).toEqual([row(1), row(2)]);
+      vi.setSystemTime(Date.now() + 60_001);
+      expect(await mem.read(c.id, "samples")).toEqual([row(1), row(2)]);
+      // Its own write shows at once.
+      await mem.append(c.id, "samples", row(3));
+      expect(await mem.read(c.id, "samples")).toEqual([row(1), row(2), row(3)]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("leaves a file store as it is", () => {

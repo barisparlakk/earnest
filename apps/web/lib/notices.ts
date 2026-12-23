@@ -1,6 +1,5 @@
 import { buildLedger, generatePreview, noticesDue, type Notice, type NoticeParty } from "@earnest/core";
-import { openStore } from "@earnest/core/store";
-import { DATA_DIR, type View } from "./data";
+import { webStore, type View } from "./data";
 
 /**
  * What the agent has told the maker and the founder, newest first. On a live contract these are the notices the agent
@@ -8,7 +7,7 @@ import { DATA_DIR, type View } from "./data";
  * are judged as they stood a few minutes after each breach and each day's close, and the agent's rules run on that.
  */
 export async function noticesOf(v: View, to?: NoticeParty): Promise<Notice[]> {
-  const all = v.source === "preview" ? await sampleNotices() : await openStore(DATA_DIR).read<Notice>(v.contract.id, "notices").catch(() => []);
+  const all = v.source === "preview" ? await sampleNotices() : await webStore().read<Notice>(v.contract.id, "notices").catch(() => []);
   return all.filter((n) => !to || n.to.includes(to)).sort((a, b) => b.at.localeCompare(a.at));
 }
 

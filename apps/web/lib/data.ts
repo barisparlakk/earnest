@@ -1,10 +1,11 @@
 import path from "node:path";
+import { unstable_cache } from "next/cache";
 import { notFound, unstable_rethrow } from "next/navigation";
 import {
   asPaid, buildLedger, generatePreview, sampleContract, usdToUnits,
   type CallRecord, type FounderDecision, type HourCell, type Ledger, type LedgerDay, type MakerExplanation, type Settlement,
 } from "@earnest/core";
-import { openStore, supabaseEnv } from "@earnest/core/store";
+import { keepInMemory, openStore, supabaseEnv, type StoreBackend } from "@earnest/core/store";
 import type { SealHour } from "./seal";
 import { visitorId } from "./visitor";
 
@@ -21,6 +22,30 @@ export interface View extends Ledger {
 
 /** Where the agent writes when no Supabase store is set. Defaults to <repo>/data. */
 export const DATA_DIR = process.env.EARNEST_DATA_DIR || path.resolve(process.cwd(), "../../data");
+
+const shared = globalThis as { earnestStore?: StoreBackend };
+/**
+ * The store every page and route reads. On Supabase one copy lives as long as the server process and keeps each
+ * contract's history in memory, so a page view downloads only what is new; readings, which come every few minutes, may
+ * show up to a minute late. Founder decisions, explanations, calls and settlements are read each time.
+ * It sits on globalThis because Next.js can load this module once per route.
+ */
+export function webStore(): StoreBackend {
+  if (!supabaseEnv()) return openStore(DATA_DIR);
+  return (shared.earnestStore ??= keepInMemory(openStore(DATA_DIR), { trustForMs: 60_000 }));
+}
+
+/**
+ * What `load` gives, kept for up to `seconds` where every server shares it. For the landing page, which most visitors
+ * see first and which would otherwise have each fresh server download whole contracts for a few lines of text.
+ * The key carries the current time window: a page nobody opened for hours is worked out again, never shown as it was.
+ * An error isn't kept. What `load` returns must be plain data. With files there is nothing to save, so nothing is kept.
+ */
+export function sharedFor<T>(seconds: number, key: string, load: () => Promise<T>): Promise<T> {
+  if (!supabaseEnv()) return load();
+  const window = Math.floor(Date.now() / 1000 / seconds);
+  return unstable_cache(load, [key, String(seconds), String(window)], { revalidate: seconds })();
+}
 
 /** The sample contract, plus any calls or decisions recorded against it here. */
 /** A record written on the sample from the browser carries the visitor's id. One without it was written by the operator. */
@@ -40,7 +65,7 @@ function mine<T>(rows: Visited<T>[], visitor?: string): T[] {
 
 async function buildPreview(visitor?: string): Promise<View> {
   const p = generatePreview();
-  const store = openStore(DATA_DIR);
+  const store = webStore();
   const [explanations, founder, calls] = await Promise.all([
     store.read<Visited<MakerExplanation>>(p.contract.id, "explanations"),
     store.read<Visited<FounderDecision>>(p.contract.id, "founder"),
@@ -64,7 +89,7 @@ async function buildPreview(visitor?: string): Promise<View> {
 
 /** Every contract the agent has written, from whichever store is in use. Empty when nothing runs yet. */
 export function liveContracts() {
-  return openStore(DATA_DIR).listContracts();
+  return webStore().listContracts();
 }
 
 /** For pages: the contract, or the not-found page. */
@@ -79,7 +104,7 @@ export async function viewOr404(id: string): Promise<View> {
  * Null for an id that doesn't exist. `visitor` defaults to the request's visitor cookie.
  */
 export async function getView(id?: string, visitor?: string): Promise<View | null> {
-  const store = openStore(DATA_DIR);
+  const store = webStore();
   const sampleId = sampleContract().id;
   const preview = async () => getPreview(visitor ?? (await visitorId()));
   if (!id || id === sampleId) {
@@ -100,24 +125,39 @@ export async function getView(id?: string, visitor?: string): Promise<View | nul
  */
 export async function firstRowAt(id: string, stream: "raw" | "samples", day: string): Promise<string | null> {
   try {
-    const sb = supabaseEnv();
-    if (!sb) {
+    if (!supabaseEnv()) {
       const rows = await openStore(DATA_DIR).readDay<{ t?: string }>(id, stream, day);
       return rows.reduce<string | null>((m, r) => (r.t && (!m || r.t < m) ? r.t : m), null);
     }
     const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
-    const res = await fetch(
-      `${sb.url.replace(/\/+$/, "")}/rest/v1/records?select=t&contract_id=eq.${encodeURIComponent(id)}&stream=eq.${stream}` +
-        `&t=gte.${day}T00:00:00Z&t=lt.${next}T00:00:00Z&order=t.asc&limit=1`,
-      { headers: { apikey: sb.serviceKey, Authorization: `Bearer ${sb.serviceKey}` }, cache: "no-store", signal: AbortSignal.timeout(8000) },
-    );
-    if (!res.ok) return null;
-    const rows = (await res.json()) as { t: string | null }[];
-    return rows[0]?.t ?? null;
+    return await oneRowAt(id, stream, `t=gte.${day}T00:00:00Z&t=lt.${next}T00:00:00Z&order=t.asc`);
   } catch (e) {
     unstable_rethrow(e);
     return null;
   }
+}
+
+/** When a contract's newest reading was taken, asked for on its own so it is never a cached answer. Null when unknown. */
+export async function lastReadingAt(id: string): Promise<string | null> {
+  try {
+    if (!supabaseEnv()) return lastOf(await openStore(DATA_DIR).read<{ t: string }>(id, "samples")).lastReadingAt;
+    return await oneRowAt(id, "samples", "order=seq.desc");
+  } catch (e) {
+    unstable_rethrow(e);
+    return null;
+  }
+}
+
+/** The time of the first row `query` picks, without its body. As the app writes times: ISO, in UTC. */
+async function oneRowAt(id: string, stream: "raw" | "samples", query: string): Promise<string | null> {
+  const sb = supabaseEnv()!;
+  const res = await fetch(
+    `${sb.url.replace(/\/+$/, "")}/rest/v1/records?select=t&contract_id=eq.${encodeURIComponent(id)}&stream=eq.${stream}&${query}&limit=1`,
+    { headers: { apikey: sb.serviceKey, Authorization: `Bearer ${sb.serviceKey}` }, cache: "no-store", signal: AbortSignal.timeout(8000) },
+  );
+  if (!res.ok) return null;
+  const rows = (await res.json()) as { t: string | null }[];
+  return rows[0]?.t ?? null;
 }
 
 const lastOf = (xs: { t: string }[]) => ({

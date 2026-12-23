@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 import type { Contract } from "@earnest/core";
 import { Seal } from "@/components/Seal";
 import { Microprint } from "@/components/Microprint";
@@ -10,11 +11,8 @@ import { LedgerGrid } from "@/components/LedgerGrid";
 import { Statement } from "@/components/Statement";
 import { LiveNow } from "@/components/LiveNow";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
-import { getPreview, getView, sealHours, fmtDay, pct, usd, type DayView } from "@/lib/data";
+import { getPreview, getView, sealHours, sharedFor, fmtDay, pct, usd, type DayView } from "@/lib/data";
 import { ledgerRows, plural } from "@/lib/ledger";
-
-/** Revalidated every minute; the live section reads the store on the server and is left out when there is none. */
-export const revalidate = 60;
 
 /** The day the page opens with: the first live day paid on Solana. */
 const LIVE_DAY = { id: "EAR-0005", day: "2026-12-12" };
@@ -22,9 +20,12 @@ const LIVE_DAY = { id: "EAR-0005", day: "2026-12-12" };
 /** That day as paid, or null where the store doesn't have it (a local copy, the CI build): the sample opens the page there. */
 async function liveDay(): Promise<{ c: Contract; d: DayView } | null> {
   try {
-    const v = await getView(LIVE_DAY.id);
-    const d = v?.source === "live" ? v.days.find((x) => x.judgment.day === LIVE_DAY.day && x.judgment.status === "settled" && x.signature) : undefined;
-    return v && d ? { c: v.contract, d } : null;
+    // A paid day is shown as it was paid, so an hour-old copy of it is as good as a new one.
+    return await sharedFor(3600, `landing-day/${LIVE_DAY.id}/${LIVE_DAY.day}`, async () => {
+      const v = await getView(LIVE_DAY.id);
+      const d = v?.source === "live" ? v.days.find((x) => x.judgment.day === LIVE_DAY.day && x.judgment.status === "settled" && x.signature) : undefined;
+      return v && d ? { c: v.contract, d } : null;
+    });
   } catch (e) {
     unstable_rethrow(e);
     return null;
@@ -46,7 +47,9 @@ function missedWords(d: DayView): string | null {
   return runs.join(", ");
 }
 
+/** Rendered for each visit, since it says how long ago the last reading was. What it reads from the store is kept: see sharedFor. */
 export default async function Home() {
+  await connection();
   const [pv, live] = await Promise.all([getPreview(), liveDay()]);
   const c = pv.contract;
   const settled = pv.days.filter((d) => d.judgment.status !== "open");

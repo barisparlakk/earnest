@@ -1,7 +1,6 @@
 import { COMPONENT_LABEL, buildLedger, venueName, type Contract, type DayJudgment, type FounderDecision, type HourCell, type LedgerDay } from "@earnest/core";
-import { openStore } from "@earnest/core/store";
 import type { LedgerRow } from "@/components/LedgerGrid";
-import { DATA_DIR, fmtDay, pct, usd, type DayView, type View } from "./data";
+import { fmtDay, pct, usd, webStore, type DayView, type View } from "./data";
 
 const ORDER = { spread: 0, depth: 1, pool: 2 } as const;
 
@@ -94,7 +93,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** A live contract's day as the ledger computes it now, optionally with one more founder decision. Not the as-paid record. */
 export async function dayAsItStands(contractId: string, day: string, more?: FounderDecision): Promise<LedgerDay | null> {
-  const data = await openStore(DATA_DIR).load(contractId);
+  const data = await webStore().load(contractId);
   if (!data) return null;
   const l = await buildLedger({ ...data, founder: more ? [...data.founder, more] : data.founder, now: new Date().toISOString() });
   return l.days.find((d) => d.judgment.day === day) ?? null;

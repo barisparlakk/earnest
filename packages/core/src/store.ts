@@ -325,10 +325,17 @@ export class SupabaseStore implements StoreBackend {
 
 /** The streams only the agent writes, and the ones that grow all day. The rest are small, and the web app writes to them. */
 const KEPT: Stream[] = ["samples", "events", "trades", "evidence", "notices"];
+/** Never taken as current without asking: a payment read a moment ago must find the evidence it was made on. */
+const ALWAYS_CHECKED: Stream[] = ["evidence"];
+
+export interface KeepOptions {
+  /** How long rows just checked are given again without asking the database, in ms. 0, the default, asks every time. */
+  trustForMs?: number;
+}
 
 /**
- * SupabaseStore for a process that reads the same contracts over and over (the agent's loop). Without it each round
- * downloads every contract's whole history again, which uses up a Supabase plan's egress within days.
+ * SupabaseStore for a process that reads the same contracts over and over (the agent's loop, the web app's server).
+ * Without it each round or page view downloads every contract's whole history again, which uses up a Supabase plan's egress within days.
  *
  * The streams in KEPT stay in memory and each read fetches only the rows written since the last one. Pay is worked out
  * from these rows, so every read also asks how many rows the database holds, and reads the stream whole again when that
@@ -338,28 +345,54 @@ const KEPT: Stream[] = ["samples", "events", "trades", "evidence", "notices"];
 export class CachedStore implements StoreBackend {
   readonly kind = "supabase" as const;
   private readonly kept = new Map<string, StoredRow<unknown>[]>();
+  /** When each kept stream was last compared with the database. */
+  private readonly checkedAt = new Map<string, number>();
+  /** Reads under way, so requests that arrive together share one download. */
+  private readonly reading = new Map<string, Promise<StoredRow<unknown>[]>>();
 
-  constructor(private readonly db: SupabaseStore) {}
+  constructor(private readonly db: SupabaseStore, private readonly opts: KeepOptions = {}) {}
 
   listContracts() { return this.db.listContracts(); }
   getContract(id: string) { return this.db.getContract(id); }
   saveContract(c: Contract) { return this.db.saveContract(c); }
   readDay<T>(id: string, s: Stream, day: string) { return this.db.readDay<T>(id, s, day); }
-  append<T>(id: string, s: Stream, rows: T | T[]) { return this.db.append(id, s, rows); }
+
+  async append<T>(id: string, s: Stream, rows: T | T[]): Promise<void> {
+    try { await this.db.append(id, s, rows); } finally { this.changed(`${id}/${s}`); }
+  }
+
+  /** After a write here, the next read asks the database, and doesn't join a read that began before the write. */
+  private changed(k: string) {
+    this.checkedAt.delete(k);
+    this.reading.delete(k);
+  }
 
   async read<T>(id: string, s: Stream): Promise<T[]> {
     if (!KEPT.includes(s)) return this.db.read<T>(id, s);
     const k = `${id}/${s}`;
     const have = this.kept.get(k) as StoredRow<T>[] | undefined;
-    let rows: StoredRow<T>[];
-    if (have?.length) {
-      rows = [...have, ...(await this.db.readAfter<T>(id, s, have[have.length - 1].seq))];
-      if ((await this.db.count(id, s)) !== rows.length) rows = await this.db.readAfter<T>(id, s, 0);
-    } else {
-      rows = await this.db.readAfter<T>(id, s, 0);
-    }
-    this.kept.set(k, rows);
+    const trusted = !ALWAYS_CHECKED.includes(s) && Date.now() - (this.checkedAt.get(k) ?? -Infinity) < (this.opts.trustForMs ?? 0);
+    const rows = have && trusted ? have : await this.refresh<T>(id, s, k);
     return inOrder(s, rows.map((r) => r.body));
+  }
+
+  private refresh<T>(id: string, s: Stream, k: string): Promise<StoredRow<T>[]> {
+    const under = this.reading.get(k) as Promise<StoredRow<T>[]> | undefined;
+    if (under) return under;
+    const p: Promise<StoredRow<T>[]> = this.fetchRows<T>(id, s, k).then((rows) => {
+      // A read that a write overtook answers its own caller, but isn't kept.
+      if (this.reading.get(k) === p) { this.kept.set(k, rows); this.checkedAt.set(k, Date.now()); }
+      return rows;
+    }).finally(() => { if (this.reading.get(k) === p) this.reading.delete(k); });
+    this.reading.set(k, p);
+    return p;
+  }
+
+  private async fetchRows<T>(id: string, s: Stream, k: string): Promise<StoredRow<T>[]> {
+    const have = this.kept.get(k) as StoredRow<T>[] | undefined;
+    if (!have?.length) return this.db.readAfter<T>(id, s, 0);
+    const rows = [...have, ...(await this.db.readAfter<T>(id, s, have[have.length - 1].seq))];
+    return (await this.db.count(id, s)) === rows.length ? rows : this.db.readAfter<T>(id, s, 0);
   }
 
   async rewrite<T>(id: string, s: Stream, rows: T[]): Promise<void> {
@@ -367,7 +400,7 @@ export class CachedStore implements StoreBackend {
     const have = this.kept.get(k);
     // Dropped first, so a write that fails halfway leaves nothing stale behind.
     this.kept.delete(k);
-    await this.db.rewrite(id, s, rows);
+    try { await this.db.rewrite(id, s, rows); } finally { this.changed(k); }
     if (!have) return;
     // A rewritten row keeps its place in the database, so the next read won't bring it: take its new body from here.
     // New rows are left for that read, which brings them with their place.
@@ -384,8 +417,8 @@ export class CachedStore implements StoreBackend {
 }
 
 /** The same store, for a long-running process: Supabase with its history kept in memory. Files are read as they are. */
-export function keepInMemory(store: StoreBackend): StoreBackend {
-  return store instanceof SupabaseStore ? new CachedStore(store) : store;
+export function keepInMemory(store: StoreBackend, opts?: KeepOptions): StoreBackend {
+  return store instanceof SupabaseStore ? new CachedStore(store, opts) : store;
 }
 
 /** Supabase settings from the environment, or null when either is missing or empty. */

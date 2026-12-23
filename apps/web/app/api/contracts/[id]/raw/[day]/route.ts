@@ -20,12 +20,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return bad(NO_CONTRACT, 404);
   let body: unknown;
+  // A day's file is large and stops changing soon after the day ends: from then on the CDN hands it out, for a day at a time.
+  let cache = "no-store";
   if (id === sampleContract().id) {
     body = { note: "The sample contract is generated data; it has no CoinGecko responses.", records: [] };
   } else {
     const store = openStore(DATA_DIR);
     if (!(await store.getContract(id))) return bad(NO_CONTRACT, 404);
     const rows = (await store.readDay<RawRecord>(id, "raw", day)).sort((a, b) => a.t.localeCompare(b.t));
+    if (rows.length && Date.now() > Date.parse(`${day}T00:00:00Z`) + 25 * 3_600_000) cache = "public, max-age=0, s-maxage=86400";
     body = {
       contractId: id, day, source: "CoinGecko API", attribution: ATTRIBUTION, use: USE, readings: rows.slice(0, MAX_ROWS).length,
       ...(rows.length > MAX_ROWS ? { truncated: `Showing the first ${MAX_ROWS} of ${rows.length} readings.` } : {}),
@@ -37,7 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="earnest-${id.replace(/[^\w.-]/g, "_")}-${day}-coingecko.json"`,
-      "Cache-Control": "no-store",
+      "Cache-Control": cache,
     },
   });
 }

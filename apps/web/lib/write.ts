@@ -1,5 +1,4 @@
-import { openStore } from "@earnest/core/store";
-import { DATA_DIR, getView, type View } from "./data";
+import { getView, webStore, type View } from "./data";
 import { ensureVisitor } from "./visitor";
 
 /**
@@ -24,7 +23,7 @@ export async function storeFor(id: string) {
     v, visitor, writable: canWrite(v),
     /** Appends a record, tagged with the visitor on the sample. */
     append: <T extends object>(stream: "calls" | "explanations" | "founder", row: T) =>
-      openStore(DATA_DIR).append(v.contract.id, stream, visitor ? { ...row, visitor } : row),
+      webStore().append(v.contract.id, stream, visitor ? { ...row, visitor } : row),
     /** The contract as this visitor now sees it. */
     reload: async () => (await getView(v.contract.id, visitor))!,
   };

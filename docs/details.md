@@ -177,6 +177,8 @@ With either variable empty, the agent and the web app go back to `data/`. Supaba
 
 While it runs, the agent keeps each contract's readings, events, trades, evidence and notices in memory and downloads only the rows added since its last look, so the history isn't sent again every few minutes (the free plan allows 5 GB of egress a month). It checks the number of rows each time and reads everything again if that doesn't match. If you edit a stored row by hand, restart the agent for it to see the change.
 
+The web app does the same for as long as its server process lives, so a page view downloads only what is new; readings may show up to a minute late there, and an edited row shows after a redeploy. The landing page keeps its few lines about the live contracts for up to five minutes, shared by all its servers.
+
 ### Deploying the web app (Vercel)
 
 The web app runs on Vercel with the Supabase store. The agent writes to the same database, from your own machine or from GitHub Actions (below).
