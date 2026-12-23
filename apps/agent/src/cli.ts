@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
 import { amendmentMemo, amendmentSha256, base58Decode, buildLedger, canonicalJson, contractTerms, draftAmendment, parseLimitChanges, termsOn, dailyFeeUsd, dayOf, inTerm, lastDay, sha256Hex, usdToUnits, topProviders, type Contract, type FounderChoice, type FounderDecision, type LiquidityEvent, type Settlement } from "@earnest/core";
-import { FileStore, openStore, rowKey, STREAMS } from "@earnest/core/store";
+import { FileStore, keepInMemory, openStore, rowKey, STREAMS } from "@earnest/core/store";
 import { CoinGecko, num, sleep } from "./coingecko";
 import { describe, syncEvents, syncTrades, takeReading, takeSample } from "./recorder";
 import { balances, connection, fund, initVault, paidOnChain, pay, vault, writeMemo } from "./escrow";
@@ -50,6 +50,8 @@ async function run(args: string[]) {
   if (!(minutes > 0)) throw new Error("Usage: pnpm earnest run [--for <minutes>]");
   const until = Date.now() + minutes * 60_000;
   const cg = new CoinGecko();
+  // The loop reads each contract's history every few minutes; this way it downloads each row once.
+  const mem = keepInMemory(store);
   log(`Earnest agent. Data in ${where}. Readings every 2 to 9 minutes, at random${Number.isFinite(minutes) ? `, for ${minutes} minutes` : ""}.`);
   let lastTrades = 0;
   let lastSettle = 0;
@@ -58,13 +60,13 @@ async function run(args: string[]) {
     if (!contracts.length) log("No contract in term yet. Waiting.");
     for (const c of contracts) {
       try {
-        const events = await syncEvents(cg, store, c);
+        const events = await syncEvents(cg, mem, c);
         // Trades are shown for every contract with maker wallets, so a trade read that fails must not cost the reading.
-        if (Date.now() - lastTrades > 30 * 60_000) await syncTrades(cg, store, c).catch((e: Error) => log(`${c.id}: trades not synced: ${e.message}`));
+        if (Date.now() - lastTrades > 30 * 60_000) await syncTrades(cg, mem, c).catch((e: Error) => log(`${c.id}: trades not synced: ${e.message}`));
         const { sample: s, raw } = await takeReading(cg, c, events);
-        await store.append(c.id, "samples", s);
+        await mem.append(c.id, "samples", s);
         // The raw answers are for anyone checking the reading later. Losing one must not cost the reading itself.
-        await store.append(c.id, "raw", raw).catch((e: Error) => log(`${c.id}: could not store the raw CoinGecko responses: ${e.message}`));
+        await mem.append(c.id, "raw", raw).catch((e: Error) => log(`${c.id}: could not store the raw CoinGecko responses: ${e.message}`));
         log(`${c.id} ${describe(c, s)}`);
       } catch (e) { log(`${c.id}: reading failed: ${(e as Error).message}`); }
     }
@@ -74,10 +76,10 @@ async function run(args: string[]) {
       // Only contracts whose escrow was opened (escrow open wrote their terms hash) are paid from the vault.
       // A contract added through the web app is recorded but never paid until its escrow is opened.
       // Contracts past their last day are included, so the final day is still paid after it closes.
-      for (const c of (await live()).filter((x) => x.escrow.termsTx)) await settleDue(store, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
+      for (const c of (await live()).filter((x) => x.escrow.termsTx)) await settleDue(mem, c).catch((e) => log(`${c.id}: settle failed: ${(e as Error).message}`));
       // Then tell the maker and the founder what they should hear about: a new breach, a day that waits on the founder,
       // a payment that went out. Retired contracts still hear about their last days.
-      for (const c of await live()) await notifyDue(store, c).catch((e) => log(`${c.id}: notices failed: ${(e as Error).message}`));
+      for (const c of await live()) await notifyDue(mem, c).catch((e) => log(`${c.id}: notices failed: ${(e as Error).message}`));
     }
     const wait = 120 + Math.random() * 420;
     if (Date.now() + wait * 1000 >= until) break;

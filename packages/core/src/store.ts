@@ -164,6 +164,15 @@ const BATCH = 500;
 /** Streams the agent keeps in time order on disk; read back the same way. */
 const SORTED: Stream[] = ["events", "trades"];
 
+/** A row as the database holds it, with its place in the order rows were written. */
+interface StoredRow<T> { seq: number; body: T }
+
+/** The file backend keeps SORTED streams in time order after every rewrite; a stable sort gives the same order here. */
+function inOrder<T>(s: Stream, rows: T[]): T[] {
+  if (SORTED.includes(s)) rows.sort((a, b) => String((a as { t?: string }).t).localeCompare(String((b as { t?: string }).t)));
+  return rows;
+}
+
 /**
  * Supabase through PostgREST, with no client library. Two tables (see supabase/schema.sql):
  * contracts (id, body) and records (seq, contract_id, stream, key, t, body).
@@ -190,6 +199,11 @@ export class SupabaseStore implements StoreBackend {
   }
 
   private async req(method: string, path: string, body?: unknown, prefer?: string): Promise<unknown> {
+    const { text } = await this.send(method, path, body, prefer);
+    return text ? JSON.parse(text) : null;
+  }
+
+  private async send(method: string, path: string, body?: unknown, prefer?: string): Promise<{ text: string; headers: Headers }> {
     const headers: Record<string, string> = { apikey: this.key, Authorization: `Bearer ${this.key}` };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (prefer) headers.Prefer = prefer;
@@ -207,10 +221,7 @@ export class SupabaseStore implements StoreBackend {
         if (attempt < this.retries) { await this.wait(attempt); continue; }
         throw new Error(`Supabase ${what}: network error: ${e.message}`);
       }
-      if (res.ok) {
-        const text = await res.text();
-        return text ? JSON.parse(text) : null;
-      }
+      if (res.ok) return { text: await res.text(), headers: res.headers };
       const text = (await res.text().catch(() => "")).slice(0, 300);
       if ((res.status === 429 || res.status >= 500) && attempt < this.retries) { await this.wait(attempt); continue; }
       throw new Error(`Supabase ${what} failed: ${res.status} ${text}`);
@@ -245,19 +256,28 @@ export class SupabaseStore implements StoreBackend {
   }
 
   async read<T>(id: string, s: Stream): Promise<T[]> {
-    const out: T[] = [];
-    let after = 0;
+    return inOrder(s, (await this.readAfter<T>(id, s, 0)).map((r) => r.body));
+  }
+
+  /** The stream's rows written after `after`, in the order they were written. 0 reads it whole. */
+  async readAfter<T>(id: string, s: Stream, after: number): Promise<StoredRow<T>[]> {
+    const out: StoredRow<T>[] = [];
     for (;;) {
       const page = (await this.req("GET",
         `/records?select=seq,body&contract_id=eq.${encodeURIComponent(id)}&stream=eq.${s}&seq=gt.${after}&order=seq.asc&limit=${PAGE}`,
-      )) as { seq: number; body: T }[];
-      out.push(...page.map((r) => r.body));
-      if (page.length < PAGE) break;
+      )) as StoredRow<T>[];
+      out.push(...page);
+      if (page.length < PAGE) return out;
       after = page[page.length - 1].seq;
     }
-    // The file backend keeps these in time order after every rewrite; a stable sort gives the same order here.
-    if (SORTED.includes(s)) out.sort((a, b) => String((a as { t?: string }).t).localeCompare(String((b as { t?: string }).t)));
-    return out;
+  }
+
+  /** How many rows the stream holds, without downloading any. Null when the answer doesn't say. */
+  async count(id: string, s: Stream): Promise<number | null> {
+    const { headers } = await this.send("HEAD",
+      `/records?select=seq&contract_id=eq.${encodeURIComponent(id)}&stream=eq.${s}&limit=1`, undefined, "count=exact");
+    const total = headers.get("content-range")?.match(/\/(\d+)$/)?.[1];
+    return total === undefined ? null : Number(total);
   }
 
   async readDay<T>(id: string, s: Stream, day: string): Promise<T[]> {
@@ -301,6 +321,71 @@ export class SupabaseStore implements StoreBackend {
   load(id: string): Promise<StoreData | null> {
     return loadFrom(this, id);
   }
+}
+
+/** The streams only the agent writes, and the ones that grow all day. The rest are small, and the web app writes to them. */
+const KEPT: Stream[] = ["samples", "events", "trades", "evidence", "notices"];
+
+/**
+ * SupabaseStore for a process that reads the same contracts over and over (the agent's loop). Without it each round
+ * downloads every contract's whole history again, which uses up a Supabase plan's egress within days.
+ *
+ * The streams in KEPT stay in memory and each read fetches only the rows written since the last one. Pay is worked out
+ * from these rows, so every read also asks how many rows the database holds, and reads the stream whole again when that
+ * isn't what is in memory (a row deleted, or one that was committed late behind a newer one). What it can't see is a row
+ * edited in place by someone else: that shows after a restart. Every other stream is read from the database each time.
+ */
+export class CachedStore implements StoreBackend {
+  readonly kind = "supabase" as const;
+  private readonly kept = new Map<string, StoredRow<unknown>[]>();
+
+  constructor(private readonly db: SupabaseStore) {}
+
+  listContracts() { return this.db.listContracts(); }
+  getContract(id: string) { return this.db.getContract(id); }
+  saveContract(c: Contract) { return this.db.saveContract(c); }
+  readDay<T>(id: string, s: Stream, day: string) { return this.db.readDay<T>(id, s, day); }
+  append<T>(id: string, s: Stream, rows: T | T[]) { return this.db.append(id, s, rows); }
+
+  async read<T>(id: string, s: Stream): Promise<T[]> {
+    if (!KEPT.includes(s)) return this.db.read<T>(id, s);
+    const k = `${id}/${s}`;
+    const have = this.kept.get(k) as StoredRow<T>[] | undefined;
+    let rows: StoredRow<T>[];
+    if (have?.length) {
+      rows = [...have, ...(await this.db.readAfter<T>(id, s, have[have.length - 1].seq))];
+      if ((await this.db.count(id, s)) !== rows.length) rows = await this.db.readAfter<T>(id, s, 0);
+    } else {
+      rows = await this.db.readAfter<T>(id, s, 0);
+    }
+    this.kept.set(k, rows);
+    return inOrder(s, rows.map((r) => r.body));
+  }
+
+  async rewrite<T>(id: string, s: Stream, rows: T[]): Promise<void> {
+    const k = `${id}/${s}`;
+    const have = this.kept.get(k);
+    // Dropped first, so a write that fails halfway leaves nothing stale behind.
+    this.kept.delete(k);
+    await this.db.rewrite(id, s, rows);
+    if (!have) return;
+    // A rewritten row keeps its place in the database, so the next read won't bring it: take its new body from here.
+    // New rows are left for that read, which brings them with their place.
+    const byKey = new Map(rows.map((r) => [rowKey(s, r), r]));
+    this.kept.set(k, have.map((r) => {
+      const now = byKey.get(rowKey(s, r.body));
+      return now === undefined ? r : { seq: r.seq, body: JSON.parse(JSON.stringify(now)) as unknown };
+    }));
+  }
+
+  load(id: string): Promise<StoreData | null> {
+    return loadFrom(this, id);
+  }
+}
+
+/** The same store, for a long-running process: Supabase with its history kept in memory. Files are read as they are. */
+export function keepInMemory(store: StoreBackend): StoreBackend {
+  return store instanceof SupabaseStore ? new CachedStore(store) : store;
 }
 
 /** Supabase settings from the environment, or null when either is missing or empty. */
